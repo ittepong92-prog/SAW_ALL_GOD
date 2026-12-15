@@ -23,7 +23,7 @@
       <div class="panel-heading">
         <div><p class="eyebrow">ENCRYPTED VAULT</p><h2>ปลดล็อกหรือตั้งค่าห้องเก็บคีย์</h2></div>
       </div>
-      <p class="muted">คีย์จะถูกเข้ารหัสในเบราว์เซอร์ด้วยรหัสผ่านนี้ก่อนบันทึกลงเครื่อง ไม่ส่งรหัสผ่านห้องเก็บคีย์ไปที่เซิร์ฟเวอร์</p>
+      <p class="muted">คีย์และประวัติจะถูกเข้ารหัสในเบราว์เซอร์ด้วยรหัสผ่านนี้ก่อนบันทึกลงเครื่อง ไม่ส่งรหัสผ่านห้องเก็บคีย์ไปที่เซิร์ฟเวอร์</p>
       <label for="vault-passphrase">รหัสผ่านห้องเก็บคีย์ (อย่างน้อย 12 ตัวอักษร)</label>
       <input id="vault-passphrase" type="password" autocomplete="current-password" minlength="12" placeholder="ตั้งรหัสผ่านยาวและไม่ซ้ำ">
       <button id="unlock-button" class="button primary">ปลดล็อก / สร้างห้องเก็บคีย์</button>
@@ -62,7 +62,7 @@
           <button id="connect-github" class="button secondary">อนุมัติและเชื่อมต่อ GitHub</button>
         </div>
         <p id="connection-status" class="status" role="status"></p>
-        <p class="warning">แอปนี้เก็บเฉพาะ ciphertext ใน localStorage; คีย์จะถูกส่งไปยังเซิร์ฟเวอร์บนเครื่องเมื่อกดใช้งาน และส่งต่อไปยัง GitHub หรือผู้ให้บริการโมเดลตามการกระทำที่เลือกเท่านั้น</p>
+        <p class="warning">คีย์จะถูกส่งไปยังเซิร์ฟเวอร์บนเครื่องเมื่อกดใช้งาน และส่งต่อไปยัง GitHub หรือผู้ให้บริการโมเดลตามการกระทำที่เลือกเท่านั้น</p>
       </section>
 
       <section class="panel">
@@ -93,7 +93,7 @@
 
       <section class="panel">
         <div class="panel-heading"><div><p class="eyebrow">LOCAL HISTORY</p><h2>ประวัติการถาม</h2></div><button id="clear-history" class="button secondary">ล้างประวัติ</button></div>
-        <p class="muted">ประวัติถูกบันทึกในเบราว์เซอร์นี้ ไม่มี API key รวมอยู่ด้วย แต่คำถามและคำตอบอาจมีข้อมูลโค้ด</p>
+        <p class="muted">ประวัติคำถามและคำตอบถูกเก็บเข้ารหัสในห้องเก็บคีย์เดียวกัน</p>
         <ol id="history-list" class="history-list"></ol>
       </section>
     </div>

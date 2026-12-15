@@ -48,8 +48,8 @@ class AgentHandler(BaseHTTPRequestHandler):
         return
 
     def _allowed_host(self) -> bool:
-        host = self.headers.get("Host", "").lower()
-        return host.startswith("127.0.0.1:") or host.startswith("localhost:")
+        port = self.server.server_port
+        return self.headers.get("Host", "").lower() in {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     def _allowed_origin(self) -> bool:
         origin = self.headers.get("Origin")
@@ -177,8 +177,10 @@ class AgentHandler(BaseHTTPRequestHandler):
         title = required_text(payload, "title", 256)
         metadata = client.get_repository(owner, repo)
         base = metadata["default_branch"]
-        ref_name = quote(f"heads/{base}", safe="")
-        ref = client.request("GET", f"{client.repo_path(owner, repo)}/git/ref/{ref_name}")
+        ref = client.request(
+            "GET",
+            f"{client.repo_path(owner, repo)}/git/ref/heads/{quote(base, safe='/')}"
+        )
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
         slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "change"
         branch = f"saw-agent/{stamp}-{slug}-{uuid4().hex[:8]}"

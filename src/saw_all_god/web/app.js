@@ -1,5 +1,4 @@
 const VAULT_KEY = "saw-all-god-vault-v1";
-const HISTORY_KEY = "saw-all-god-history-v1";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 let vaultCryptoKey = null;
@@ -34,6 +33,7 @@ async function persistVault() {
 
 function settingsFromForm() {
   settings = {
+    ...(settings || {}),
     githubToken: byId("github-token").value.trim(),
     modelBaseUrl: byId("model-base-url").value.trim(),
     modelName: byId("model-name").value.trim(),
@@ -64,10 +64,11 @@ async function unlockVault() {
       fromBase64(record.ciphertext),
     );
     settings = JSON.parse(decoder.decode(plaintext));
+    if (!Array.isArray(settings.history)) settings.history = [];
   } else {
     vaultSalt = crypto.getRandomValues(new Uint8Array(16));
     vaultCryptoKey = await deriveKey(passphrase, vaultSalt);
-    settings = { githubToken: "", modelBaseUrl: "https://api.openai.com/v1", modelName: "", modelKey: "" };
+    settings = { githubToken: "", modelBaseUrl: "https://api.openai.com/v1", modelName: "", modelKey: "", history: [] };
     await persistVault();
   }
   byId("vault-passphrase").value = "";
@@ -102,18 +103,16 @@ function currentSettings() {
   return settings;
 }
 
-function rememberHistory(question, answer) {
-  const history = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
-  history.unshift({ time: new Date().toISOString(), question, answer });
-  localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, 30)));
+async function rememberHistory(question, answer) {
+  settings.history = [{ time: new Date().toISOString(), question, answer }, ...(settings.history || [])].slice(0, 30);
+  await persistVault();
   renderHistory();
 }
 
 function renderHistory() {
   const list = byId("history-list");
   list.replaceChildren();
-  const history = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
-  for (const item of history) {
+  for (const item of settings?.history || []) {
     const li = document.createElement("li");
     const time = document.createElement("span");
     time.className = "history-time";
@@ -125,9 +124,8 @@ function renderHistory() {
   }
 }
 
-function setBusy(button, busy, label) {
+function setBusy(button, busy) {
   button.disabled = busy;
-  if (label) button.textContent = label;
 }
 
 byId("unlock-button").addEventListener("click", async () => {
@@ -151,7 +149,11 @@ byId("lock-button").addEventListener("click", () => {
   vaultCryptoKey = null;
   vaultSalt = null;
   settings = null;
-  for (const id of ["github-token", "model-key", "model-name"]) byId(id).value = "";
+  for (const element of byId("dashboard").querySelectorAll("input, textarea")) element.value = "";
+  byId("repository").replaceChildren();
+  byId("answer").textContent = "";
+  byId("history-list").replaceChildren();
+  byId("proposal-status").replaceChildren();
   byId("dashboard").classList.add("hidden");
   byId("vault-lock").classList.remove("hidden");
   setStatus("vault-status", "ห้องเก็บคีย์ถูกล็อกแล้ว");
@@ -190,7 +192,6 @@ byId("connect-github").addEventListener("click", async (event) => {
 
 byId("ask-button").addEventListener("click", async (event) => {
   const button = event.currentTarget;
-  const statusId = "connection-status";
   try {
     const config = currentSettings();
     await persistVault();
@@ -214,12 +215,12 @@ byId("ask-button").addEventListener("click", async (event) => {
       question,
     });
     byId("answer").textContent = result.answer;
-    rememberHistory(`${repository} · ${path}\n${question}`, result.answer);
-    setStatus(statusId, "ได้คำตอบแล้ว · ตรวจสอบก่อนนำไปใช้");
+    await rememberHistory(`${repository} · ${path}\n${question}`, result.answer);
+    setStatus("connection-status", "ได้คำตอบแล้ว · ตรวจสอบก่อนนำไปใช้");
   } catch (error) {
     byId("answer").classList.remove("hidden");
     byId("answer").textContent = error.message;
-    setStatus(statusId, error.message, true);
+    setStatus("connection-status", error.message, true);
   } finally {
     setBusy(button, false);
   }
@@ -259,8 +260,9 @@ byId("propose-button").addEventListener("click", async (event) => {
   }
 });
 
-byId("clear-history").addEventListener("click", () => {
-  if (!window.confirm("ลบประวัติคำถามและคำตอบจากเบราว์เซอร์นี้หรือไม่?")) return;
-  localStorage.removeItem(HISTORY_KEY);
+byId("clear-history").addEventListener("click", async () => {
+  if (!window.confirm("ลบประวัติคำถามและคำตอบจากห้องเก็บคีย์นี้หรือไม่?")) return;
+  settings.history = [];
+  await persistVault();
   renderHistory();
 });
