@@ -110,6 +110,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             "/": ("index.html", "text/html; charset=utf-8"),
             "/chat": ("index.html", "text/html; charset=utf-8"),
             "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+            "/memory.js": ("memory.js", "text/javascript; charset=utf-8"),
             "/styles.css": ("styles.css", "text/css; charset=utf-8"),
         }
         if route not in static_files:
@@ -198,8 +199,13 @@ class AgentHandler(BaseHTTPRequestHandler):
         return {"answer": answer}
 
     def _chat(self, payload: dict) -> dict:
+        if "memory_notes" in payload and payload.get("memory_approved") is not True:
+            raise ValueError("Memory context requires explicit approval")
+        if "memory_notes" in payload and not isinstance(payload["memory_notes"], list):
+            raise ValueError("Invalid memory notes")
         answer = chat_model(
             payload.get("messages"),
+            memory_notes=payload.get("memory_notes"),
             base_url=required_text(payload, "model_base_url", 2_000),
             api_key=required_text(payload, "model_api_key", 10_000),
             model=required_text(payload, "model_name", 300),
