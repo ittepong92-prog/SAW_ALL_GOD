@@ -6,6 +6,7 @@
   <meta name="referrer" content="no-referrer">
   <title>GOD</title>
   <link rel="stylesheet" href="/styles.css">
+  <script src="/memory.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -61,6 +62,20 @@
       </section>
       <details id="tools-menu" class="tools-menu">
         <summary>เครื่องมือและการตั้งค่า</summary>
+      <details id="memory-menu" class="panel memory-menu">
+        <summary>ความจำ GOD (เฉพาะเครื่อง)</summary>
+        <p class="muted">บันทึกข้อมูลที่ต้องการให้ GOD จำได้ หรือพิมพ์ “จำว่า …” ในแชท ข้อมูลเข้ารหัสและเก็บในฐานข้อมูลของเบราว์เซอร์ ไม่ใช่หน่วยความจำร่วมบนคลาวด์</p>
+        <label class="memory-option"><input id="memory-enable" type="checkbox"> อนุญาตให้ค้นความจำที่เกี่ยวข้องส่งไปยังโมเดลนี้อัตโนมัติ</label>
+        <small>ปิดตามค่าเริ่มต้น · ขออนุญาตใหม่เมื่อปลดล็อกหรือเปลี่ยนปลายทางโมเดล</small>
+        <label for="memory-note">บันทึกความจำ (ไม่ใส่รหัสผ่านหรือ API Key)</label>
+        <textarea id="memory-note" maxlength="2000" rows="2" placeholder="ข้อเท็จจริง งาน หรือบทเรียนที่ต้องการจำ"></textarea>
+        <div class="actions">
+          <button id="memory-save" type="button" class="button primary">บันทึก</button>
+          <button id="memory-clear" type="button" class="button secondary">ล้างความจำทั้งหมด</button>
+        </div>
+        <p id="memory-status" class="status" role="status"></p>
+        <ol id="memory-list" class="history-list"></ol>
+      </details>
       <section class="panel">
         <div class="panel-heading">
           <div><p class="eyebrow">CONNECTIONS</p><h2>คีย์และการเชื่อมต่อ</h2></div>

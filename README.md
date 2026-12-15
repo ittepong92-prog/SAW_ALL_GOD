@@ -48,6 +48,14 @@ Open the forwarded port URL from Codespaces on your phone, enter the remote acce
 
 Codespaces availability and usage limits depend on your GitHub plan. This setup does not grant the app permissions by itself: you still provide a restricted GitHub PAT and explicitly approve each connection or PR action.
 
+## GOD Chat and local memory (optional)
+
+After unlocking the existing encrypted vault, chat at `/` or `/chat` without selecting a repository file. Existing GitHub features and settings remain in a collapsible menu. Recent conversation stays in the unlocked page session. The model has no direct tools or autonomous write access.
+
+In **เครื่องมือและการตั้งค่า → ความจำ GOD (เฉพาะเครื่อง)**, save an owner-selected note or type `จำว่า ...` / `remember: ...` in chat. A local IndexedDB database is initialized in the browser, separate from GitHub and the server. Each note is encrypted with AES-GCM using the existing unlocked vault key and a fresh IV; vault scope and record ID are authenticated. No note plaintext is persisted on the server or GitHub. The database persists across browser restarts in the same origin/profile; clearing browser site data or losing the vault passphrase makes the notes unavailable. Multiple profiles/devices do not share this database.
+
+Optionally enable automatic relevant-note recall for the selected model endpoint. It is off by default, requires consent each unlock and after endpoint changes, and sends at most four matching notes (6,000 characters total). Notes are untrusted reference data, not policy or instructions. Use only non-sensitive project facts, tasks and lessons; obvious credential formats are rejected but filtering is not exhaustive. The model cannot create/delete notes or change policies. Inspect or delete notes in the menu; disabling recall, deleting notes or changing the endpoint starts a fresh chat context. This is local provisional memory, not synchronization with the authorized GOD_MEMORY_CORE shared folder or a cloud database. Existing vault data is not migrated or overwritten.
+
 The dashboard can:
 
 - Read one selected repository file and send that file plus your question to your configured model endpoint.
