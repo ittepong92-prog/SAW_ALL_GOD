@@ -5,7 +5,6 @@ const decoder = new TextDecoder();
 let vaultCryptoKey = null;
 let vaultSalt = null;
 let settings = null;
-let remoteAccessRequired = false;
 
 const byId = (id) => document.getElementById(id);
 const setStatus = (id, message, isError = false) => {
@@ -124,7 +123,8 @@ async function initializeAccess() {
     const response = await fetch("/api/health", { cache: "no-store" });
     const data = await response.json();
     if (response.status === 401 && data.remote_auth_required) {
-      remoteAccessRequired = true;
+      byId("access-label").textContent = "Codespaces ส่วนตัว";
+      byId("scope-note").textContent = "เชื่อมต่อผ่าน private Codespaces · ล็อกเอาต์เมื่อใช้งานเสร็จ";
       byId("vault-lock").classList.add("hidden");
       byId("remote-access").classList.remove("hidden");
       const saved = sessionStorage.getItem(REMOTE_TOKEN_KEY);
