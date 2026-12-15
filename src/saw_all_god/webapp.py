@@ -25,7 +25,10 @@ def required_text(payload: dict, key: str, max_length: int, *, allow_empty: bool
 
 def repository_name(value: str) -> tuple[str, str]:
     parts = value.split("/")
-    if len(parts) != 2 or not all(re.fullmatch(r"[A-Za-z0-9_.-]+", part) for part in parts):
+    if len(parts) != 2 or not all(
+        re.fullmatch(r"[A-Za-z0-9_.-]+", part) and part not in {".", ".."}
+        for part in parts
+    ):
         raise ValueError("Repository must be written as OWNER/REPO")
     return parts[0], parts[1]
 

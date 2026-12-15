@@ -1,14 +1,23 @@
 import base64
 import json
 import os
+import re
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .paths import validate_repo_path
 
 
 API_URL = "https://api.github.com"
+
+
+class NoRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        return None
+
+
+URL_OPENER = build_opener(NoRedirectHandler())
 
 
 class GitHubError(RuntimeError):
@@ -38,7 +47,7 @@ class GitHubClient:
             },
         )
         try:
-            with urlopen(request, timeout=30) as response:
+            with URL_OPENER.open(request, timeout=30) as response:
                 raw = response.read()
         except HTTPError as exc:
             try:
@@ -56,6 +65,14 @@ class GitHubClient:
 
     @staticmethod
     def repo_path(owner: str, repo: str) -> str:
+        pattern = r"[A-Za-z0-9_.-]+"
+        if (
+            not re.fullmatch(pattern, owner)
+            or not re.fullmatch(pattern, repo)
+            or owner in {".", ".."}
+            or repo in {".", ".."}
+        ):
+            raise GitHubError("Repository owner and name must be valid GitHub path segments")
         return f"/repos/{quote(owner, safe='')}/{quote(repo, safe='')}"
 
     def list_repositories(self) -> list[dict]:

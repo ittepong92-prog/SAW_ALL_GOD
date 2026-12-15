@@ -5,6 +5,7 @@ from http.server import ThreadingHTTPServer
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from saw_all_god.github_api import GitHubClient, GitHubError
 from saw_all_god.webapp import AgentHandler, repository_name
 
 
@@ -64,9 +65,13 @@ class WebAppTests(unittest.TestCase):
 
     def test_repository_name_requires_owner_and_repo(self):
         self.assertEqual(repository_name("owner/project-name"), ("owner", "project-name"))
-        for value in ("owner", "owner/repo/extra", "owner/../repo", "/repo"):
+        for value in ("owner", "owner/repo/extra", "owner/../repo", "owner/..", "/repo"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 repository_name(value)
+
+    def test_github_repo_path_rejects_dot_segments(self):
+        with self.assertRaises(GitHubError):
+            GitHubClient.repo_path("owner", "..")
 
 
 if __name__ == "__main__":
