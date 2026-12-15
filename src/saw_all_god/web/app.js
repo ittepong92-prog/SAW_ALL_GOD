@@ -213,6 +213,7 @@ byId("save-settings").addEventListener("click", async () => {
 });
 
 function clearVaultView() {
+  discardChatProposal();
   byId("chat-log").replaceChildren();
   byId("chat-status").textContent = "";
   byId("advanced-controls").open = false;
@@ -383,7 +384,7 @@ byId("god-audit").addEventListener("click", async (event) => {
 // The send action authorizes one scoped, read-only request. No provider call.
 byId("chat-send").addEventListener("click", async (event) => {
   const button = event.currentTarget;
-  if (!vaultCryptoKey) return;
+  if (!vaultCryptoKey || modelChatBusy) return;
   const key = vaultCryptoKey;
   const message = byId("chat-message").value.trim();
   if (!message) return;
@@ -393,7 +394,7 @@ byId("chat-send").addEventListener("click", async (event) => {
     setStatus("chat-status", "GitHub token required in settings.", true);
     return;
   }
-  setBusy(button, true);
+  chatBusy(true);
   setStatus("chat-status", "Searching GOD...");
   try {
     await persistVault();
@@ -413,6 +414,82 @@ byId("chat-send").addEventListener("click", async (event) => {
   } catch (error) {
     if (vaultCryptoKey === key) setStatus("chat-status", error.message, true);
   } finally {
-    setBusy(button, false);
+    chatBusy(false);
   }
+});
+
+let pendingChatProposal = null;
+let modelChatBusy = false;
+function discardChatProposal() {
+  pendingChatProposal = null;
+  byId("chat-proposal").classList.add("hidden");
+  byId("chat-proposal-meta").textContent = "";
+  byId("chat-proposal-content").textContent = "";
+}
+function chatBusy(busy) {
+  modelChatBusy = busy;
+  for (const id of ["chat-send","chat-model","chat-code","chat-publish","chat-discard"]) byId(id).disabled = busy;
+}
+async function sendModelChat(mode) {
+  if (!vaultCryptoKey || modelChatBusy) return;
+  const key = vaultCryptoKey;
+  const message = byId("chat-message").value.trim();
+  if (!message) return;
+  const config = currentSettings();
+  if (!config.githubToken || !config.modelKey) {
+    byId("advanced-controls").open = true;
+    setStatus("chat-status","Existing GitHub PAT and OpenAI API key required.",true);
+    return;
+  }
+  if (!confirm("Send message and GOD source to OpenAI GPT-5.4 mini? Reserve $0.10 from the $2 ledger. Do not include secrets.")) return;
+  discardChatProposal();
+  chatBusy(true);
+  setStatus("chat-status","GOD is working...");
+  try {
+    await persistVault();
+    if (vaultCryptoKey !== key) return;
+    const result = await api("/api/chat/model", {
+      approved:true, mode, message, request_id:crypto.randomUUID(),
+      github_token:config.githubToken, model_api_key:config.modelKey
+    });
+    if (vaultCryptoKey !== key) return;
+
+    const entry = document.createElement("div");
+    entry.textContent = "WARIS: " + message + "\nGOD: " +
+      (result.repository || "") + " " + (result.commit || "") + "\n" +
+      (result.proposal ? "Code draft ready for review." : result.answer);
+    const log = byId("chat-log");
+    log.append(entry);
+    while (log.children.length > 20) log.firstElementChild.remove();
+    if (result.proposal) {
+      pendingChatProposal = result.proposal;
+      byId("chat-proposal-meta").textContent = result.proposal.path + " | base " + result.proposal.base_commit;
+      byId("chat-proposal-content").textContent = result.proposal.content;
+      byId("chat-proposal").classList.remove("hidden");
+    }
+    byId("chat-message").value = "";
+    const remaining = typeof result.remaining_microusd === "number" ?
+      " | remaining reserved budget: $" + (result.remaining_microusd / 1000000).toFixed(2) : "";
+    setStatus("chat-status",result.state + (result.reason ? " | " + result.reason : "") + remaining);
+  } catch (error) {
+    if (vaultCryptoKey === key) setStatus("chat-status",error.message,true);
+  } finally { chatBusy(false); }
+}
+byId("chat-model").addEventListener("click", () => sendModelChat("ask"));
+byId("chat-code").addEventListener("click", () => sendModelChat("code"));
+byId("chat-discard").addEventListener("click", discardChatProposal);
+
+byId("chat-publish").addEventListener("click", async () => {
+  if (!vaultCryptoKey || modelChatBusy || !pendingChatProposal) return;
+  const key = vaultCryptoKey, proposal = pendingChatProposal;
+  if (!confirm("Open PR for " + proposal.path + "? No automatic merge.")) return;
+  chatBusy(true);
+  try {
+    const result = await api("/api/chat/propose",{approved:true,github_token:currentSettings().githubToken,proposal});
+    if (vaultCryptoKey !== key) return;
+    setStatus("chat-status","PR submitted: " + result.url);
+    discardChatProposal();
+  } catch(error) {
+    if (vaultCryptoKey === key) setStatus("chat-status",error.message,true);
+  } finally { chatBusy(false); }
 });
