@@ -1,0 +1,54 @@
+name: OSS lab connectivity probe
+on:
+  push:
+    branches: [lab/oss-preflight-2026-12-15]
+    paths: ['.github/workflows/oss-lab-probe.yml']
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check runner runtime
+        shell: bash
+        run: |
+          python3 --version
+          node --version
+          go version
+          docker version --format '{{.Server.Version}}'
+      - name: Check public repository and security endpoints
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          repos=(
+            a2aproject/A2A mcpjungle/MCPJungle microsoft/playwright-mcp
+            browser-use/browser-use mem0ai/mem0 temporalio/temporal
+            modelcontextprotocol/registry agentclientprotocol/agent-client-protocol
+            open-policy-agent/opa microsoft/markitdown gitleaks/gitleaks
+            open-telemetry/opentelemetry-collector
+          )
+          failures=0
+          for repo in "${repos[@]}"; do
+            tmp=$(mktemp)
+            if curl --silent --show-error --fail --connect-timeout 5 --max-time 10 \
+              -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/repos/$repo/security-advisories?per_page=100" -o "$tmp" \
+              && jq -e 'type == "array"' "$tmp" >/dev/null; then
+              printf '%s advisory endpoint OK; first-page count=%s\n' "$repo" "$(jq length "$tmp")"
+            else
+              printf '%s advisory endpoint FAILED\n' "$repo"
+              failures=$((failures+1))
+            fi
+            rm -f "$tmp"
+          done
+          echo "Endpoint failures: $failures / 12"
+          echo "Endpoint success does not constitute security clearance."
+          test "$failures" -eq 0
+      - name: Check public package registries
+        if: always()
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --connect-timeout 5 --max-time 10 -o /dev/null https://pypi.org/pypi/markitdown/json
+          curl --fail --silent --show-error --connect-timeout 5 --max-time 10 -o /dev/null https://registry.npmjs.org/@playwright%2fmcp
+          echo "Registry connectivity only; no packages installed."
