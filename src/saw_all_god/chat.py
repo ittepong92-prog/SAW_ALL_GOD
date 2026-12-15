@@ -21,11 +21,11 @@ SENSITIVE = re.compile(r"(?i)(secret|credential|password|private[_-]?key|\.env|\
 WRITE = re.compile(r"(?i)(แก้ไข|เขียนโค้ด|ลบไฟล์|สร้าง\s*(?:branch|pr|ไฟล์)|\b(?:delete|deploy|merge|push|modify|rewrite|commit)\b)")
 REPO_MENTION = re.compile(r"(?i)\bittepong92-prog/([A-Za-z0-9_.-]+)")
 
-def validate_message(message):
+def validate_message(message, *, draft=False):
     if any(name.lower() != REPOSITORY.split("/")[1].lower()
            for name in REPO_MENTION.findall(message)):
         raise ValueError("Chat scope is SAW_ALL_GOD only; other repositories require separate authorization")
-    if WRITE.search(message):
+    if not draft and WRITE.search(message):
         raise ValueError("Chat is read-only; use the reviewed PR workflow for changes")
 
 
@@ -52,8 +52,8 @@ def score(path, message):
         return 80
     return sum(20 for topic, words in TOPICS.items() if topic in p and any(w in q for w in words))
 
-def discover(client, message):
-    validate_message(message)
+def discover(client, message, *, draft=False):
+    validate_message(message, draft=draft)
     owner, repo = REPOSITORY.split("/")
     base = client.repo_path(owner, repo)
     commit = client.request("GET", f"{base}/git/ref/heads/main")["object"]["sha"]
@@ -64,14 +64,14 @@ def discover(client, message):
     if inventory.get("truncated") is not False or not isinstance(tree, list) or len(tree) > 10000:
         raise ValueError("Repository inventory incomplete or too large")
     ranked = sorted((e for e in tree if safe_entry(e) and score(e["path"], message)),
-                    key=lambda e: (-score(e["path"], message), e["path"]))[:MAX_FILES]
+                    key=lambda e: (-score(e["path"], message), e["path"]))[:1 if draft else MAX_FILES]
     files = []
     for entry in ranked:
         path = entry["path"]
         content, sha = client.read_file(owner, repo, path, commit)
         if sha != entry.get("sha") or blob_sha(content) != sha or len(content.encode("utf-8")) > MAX_FILE_BYTES:
             raise ValueError("Repository file integrity or size check failed")
-        files.append({"path": path, "sha": sha, "excerpt": content[:1200]})
+        files.append({"path": path, "sha": sha, "excerpt": content if draft else content[:1200]})
     answer = ("Matched source excerpts (not an AI-generated analysis):\n" +
               "\n\n".join(f["path"] + "\n" + f["excerpt"] for f in files)
               if files else "No relevant supported file found. Try a topic or a file name in GOD.")
