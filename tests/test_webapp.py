@@ -1,9 +1,14 @@
+import base64
 import json
+import os
+import tempfile
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
 from urllib.error import HTTPError
+from unittest.mock import patch
 from urllib.request import Request, urlopen
+from uuid import uuid4
 
 from saw_all_god.github_api import GitHubClient, GitHubError
 from saw_all_god.webapp import AgentHandler, repository_name
@@ -52,6 +57,16 @@ class WebAppTests(unittest.TestCase):
                 urlopen(request)
             self.assertEqual(raised.exception.code, 401)
 
+            memory_request = Request(
+                f"{self.base_url}/api/memory/load",
+                data=b'{"vault_id":"00000000-0000-0000-0000-000000000001"}',
+                method="POST",
+                headers={"Host": host, "Content-Type": "application/json"},
+            )
+            with self.assertRaises(HTTPError) as raised:
+                urlopen(memory_request)
+            self.assertEqual(raised.exception.code, 401)
+
             request = Request(
                 f"{self.base_url}/api/health",
                 headers={"Host": host, "X-SAW-Access-Token": self.server.access_token},
@@ -92,6 +107,59 @@ class WebAppTests(unittest.TestCase):
             urlopen(request)
         self.assertEqual(raised.exception.code, 400)
         self.assertIn("Explicit approval is required", raised.exception.read().decode())
+
+    def test_memory_vault_api_persists_encrypted_record(self):
+        vault_id = str(uuid4())
+        record = {
+            "version": 1,
+            "salt": base64.b64encode(b"s" * 16).decode(),
+            "iv": base64.b64encode(b"i" * 12).decode(),
+            "ciphertext": base64.b64encode(b"opaque-encrypted-vault").decode(),
+        }
+
+        def post(path, payload):
+            request = Request(
+                f"{self.base_url}{path}",
+                data=json.dumps(payload).encode(),
+                method="POST",
+                headers={"Content-Type": "application/json"},
+            )
+            with urlopen(request) as response:
+                return json.loads(response.read())
+
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+            "SAW_MEMORY_DB_PATH": f"{directory}/memory.sqlite3",
+            "SAW_MEMORY_CLOUD_URL": "",
+            "SAW_MEMORY_CLOUD_KEY": "",
+        }):
+            saved = post("/api/memory/save", {"vault_id": vault_id, "record": record})
+            loaded = post("/api/memory/load", {"vault_id": vault_id})
+        self.assertEqual(saved, {"saved": True, "cloud_enabled": False})
+        self.assertEqual(loaded, {"record": record, "cloud_enabled": False})
+
+    def test_ask_forwards_explicit_memory_context_to_model(self):
+        payload = {
+            "github_token": "fine-grained-test-token",
+            "model_base_url": "https://example.com/v1",
+            "model_api_key": "test-key",
+            "model_name": "test-model",
+            "repository": "owner/repo",
+            "path": "src/app.py",
+            "question": "follow up",
+            "memory_context": '[{"question":"Earlier question","answer":"Earlier answer"}]',
+        }
+        request = Request(
+            f"{self.base_url}/api/ask",
+            data=json.dumps(payload).encode(),
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        with patch.object(GitHubClient, "get_repository", return_value={"default_branch": "main"}), \
+             patch.object(GitHubClient, "read_file", return_value=("print('hello')", "sha")), \
+             patch("saw_all_god.webapp.ask_model", return_value="answer") as model_ask, \
+             urlopen(request) as response:
+            self.assertEqual(json.loads(response.read()), {"answer": "answer"})
+        self.assertEqual(model_ask.call_args.kwargs["memory_context"], payload["memory_context"])
 
     def test_repository_name_requires_owner_and_repo(self):
         self.assertEqual(repository_name("owner/project-name"), ("owner", "project-name"))

@@ -10,11 +10,12 @@ from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
 from .github_api import GitHubClient, GitHubError
-from .model import ModelError, ask_model
+from .memory_store import MemoryStoreError, load_vault, save_vault
+from .model import MAX_MEMORY_CONTEXT_CHARS, ModelError, ask_model
 from .paths import validate_repo_path
 
 
-MAX_REQUEST_BYTES = 300_000
+MAX_REQUEST_BYTES = 1_000_000
 STATIC_DIR = Path(__file__).with_name("web")
 
 
@@ -110,6 +111,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             "/": ("index.html", "text/html; charset=utf-8"),
             "/app.js": ("app.js", "text/javascript; charset=utf-8"),
             "/styles.css": ("styles.css", "text/css; charset=utf-8"),
+            "/favicon.svg": ("favicon.svg", "image/svg+xml"),
         }
         if route not in static_files:
             _response_json(self, 404, {"error": "Not found"})
@@ -147,6 +149,15 @@ class AgentHandler(BaseHTTPRequestHandler):
                 result = self._ask(payload)
             elif route == "/api/propose":
                 result = self._propose(payload)
+            elif route == "/api/memory/load":
+                record, cloud_enabled = load_vault(required_text(payload, "vault_id", 64))
+                result = {"record": record, "cloud_enabled": cloud_enabled}
+            elif route == "/api/memory/save":
+                record = payload.get("record")
+                if not isinstance(record, dict):
+                    raise ValueError("Invalid encrypted memory record")
+                cloud_enabled = save_vault(required_text(payload, "vault_id", 64), record)
+                result = {"saved": True, "cloud_enabled": cloud_enabled}
             else:
                 _response_json(self, 404, {"error": "Not found"})
                 return
@@ -154,6 +165,9 @@ class AgentHandler(BaseHTTPRequestHandler):
             _response_json(self, 400, {"error": str(exc)})
             return
         except (GitHubError, ModelError) as exc:
+            _response_json(self, 502, {"error": str(exc)})
+            return
+        except MemoryStoreError as exc:
             _response_json(self, 502, {"error": str(exc)})
             return
         _response_json(self, 200, result)
@@ -182,6 +196,9 @@ class AgentHandler(BaseHTTPRequestHandler):
         owner, repo = repository_name(required_text(payload, "repository", 200))
         path = validate_repo_path(required_text(payload, "path", 500))
         question = required_text(payload, "question", 10_000)
+        memory_context = payload.get("memory_context", "")
+        if not isinstance(memory_context, str) or len(memory_context) > MAX_MEMORY_CONTEXT_CHARS:
+            raise ValueError(f"Saved memory must be text no longer than {MAX_MEMORY_CONTEXT_CHARS} characters")
         metadata = client.get_repository(owner, repo)
         content, _ = client.read_file(owner, repo, path, metadata["default_branch"])
         answer = ask_model(
@@ -191,6 +208,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             base_url=required_text(payload, "model_base_url", 2_000),
             api_key=required_text(payload, "model_api_key", 10_000),
             model=required_text(payload, "model_name", 300),
+            memory_context=memory_context,
         )
         return {"answer": answer}
 

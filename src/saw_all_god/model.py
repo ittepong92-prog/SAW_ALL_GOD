@@ -8,6 +8,7 @@ from .agent_profile import AGENT_SYSTEM_PROMPT
 
 
 MAX_CONTEXT_CHARS = 50_000
+MAX_MEMORY_CONTEXT_CHARS = 12_000
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
@@ -31,6 +32,7 @@ def ask_model(
     base_url: str | None = None,
     api_key: str | None = None,
     model: str | None = None,
+    memory_context: str = "",
 ) -> str:
     base_url = (base_url or os.environ.get("SAW_MODEL_BASE_URL", "")).rstrip("/")
     api_key = api_key or os.environ.get("SAW_MODEL_API_KEY")
@@ -51,9 +53,16 @@ def ask_model(
         raise ModelError("Model endpoint must use HTTPS unless it is on localhost")
     if len(file_content) > MAX_CONTEXT_CHARS:
         raise ModelError(f"Selected file exceeds the {MAX_CONTEXT_CHARS}-character model context limit")
+    if not isinstance(memory_context, str) or len(memory_context) > MAX_MEMORY_CONTEXT_CHARS:
+        raise ModelError(f"Saved memory exceeds the {MAX_MEMORY_CONTEXT_CHARS}-character limit")
 
     prompt = json.dumps(
-        {"question": question, "file_path": file_path, "file_content": file_content},
+        {
+            "question": question,
+            "file_path": file_path,
+            "file_content": file_content,
+            "saved_memory": memory_context,
+        },
         ensure_ascii=False,
     )
     request = Request(
