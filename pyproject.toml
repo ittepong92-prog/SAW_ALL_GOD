@@ -18,6 +18,7 @@ drive = ["google-auth[requests]==2.63.6"]
 [project.scripts]
 saw = "saw_all_god.cli:main"
 saw-web = "saw_all_god.webapp:main"
+saw-mission = "saw_all_god.mission_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
