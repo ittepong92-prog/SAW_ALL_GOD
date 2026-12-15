@@ -36,7 +36,23 @@ async function deriveKey(passphrase, salt) {
 async function persistVault() {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, vaultCryptoKey, encoder.encode(JSON.stringify(settings)));
-  localStorage.setItem(VAULT_KEY, JSON.stringify({ version: 1, salt: toBase64(vaultSalt), iv: toBase64(iv), ciphertext: toBase64(ciphertext) }));
+  const record = {
+    version: 1,
+    vaultId: settings.vaultId,
+    salt: toBase64(vaultSalt),
+    iv: toBase64(iv),
+    ciphertext: toBase64(ciphertext),
+  };
+  localStorage.setItem(VAULT_KEY, JSON.stringify(record));
+  try {
+    const result = await api("/api/memory/save", { vault_id: settings.vaultId, record });
+    setStatus(
+      "memory-status",
+      result.cloud_enabled ? "ความจำเข้ารหัสแล้ว · สำรองใน SQLite และ cloud" : "ความจำเข้ารหัสแล้ว · บันทึกใน SQLite ในเครื่อง",
+    );
+  } catch (error) {
+    setStatus("memory-status", `บันทึกในเบราว์เซอร์แล้ว แต่ซิงก์ SQLite/cloud ไม่สำเร็จ: ${error.message}`, true);
+  }
 }
 
 function settingsFromForm() {
@@ -56,13 +72,41 @@ function fillForm() {
   byId("model-key").value = settings.modelKey || "";
 }
 
+function migrateHistory(history) {
+  return history.map((item) => {
+    if (!item || typeof item !== "object" || item.repository || typeof item.question !== "string") return item;
+    const newline = item.question.indexOf("\n");
+    if (newline < 0) return item;
+    const match = item.question.slice(0, newline).match(/^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+) · (.+)$/);
+    if (!match) return item;
+    return {
+      ...item,
+      repository: match[1],
+      path: match[2],
+      question: item.question.slice(newline + 1),
+    };
+  });
+}
+
 async function unlockVault() {
   if (!window.crypto?.subtle) throw new Error("เบราว์เซอร์นี้ไม่รองรับ Web Crypto; เปิดผ่าน localhost และใช้เบราว์เซอร์รุ่นใหม่");
   const passphrase = byId("vault-passphrase").value;
   if (passphrase.length < 12) throw new Error("รหัสผ่านห้องเก็บคีย์ต้องมีอย่างน้อย 12 ตัวอักษร");
   const saved = localStorage.getItem(VAULT_KEY);
-  if (saved) {
-    const record = JSON.parse(saved);
+  const requestedVaultId = byId("vault-id").value.trim();
+  let record = saved ? JSON.parse(saved) : null;
+  let vaultId = record?.vaultId || requestedVaultId;
+  if (record?.vaultId && requestedVaultId && record.vaultId !== requestedVaultId) {
+    throw new Error("Vault ID ไม่ตรงกับ vault ที่บันทึกอยู่ในเบราว์เซอร์นี้");
+  }
+  if (!vaultId) vaultId = crypto.randomUUID();
+  try {
+    const remote = await api("/api/memory/load", { vault_id: vaultId });
+    if (remote.record) record = remote.record;
+  } catch (error) {
+    setStatus("memory-status", `เปิด vault จากเบราว์เซอร์ได้ แต่โหลด/ซิงก์ความจำจาก SQLite/cloud ไม่สำเร็จ: ${error.message}`, true);
+  }
+  if (record) {
     if (record.version !== 1) throw new Error("รูปแบบห้องเก็บคีย์นี้ไม่รองรับ");
     vaultSalt = fromBase64(record.salt);
     vaultCryptoKey = await deriveKey(passphrase, vaultSalt);
@@ -74,12 +118,16 @@ async function unlockVault() {
     settings = JSON.parse(decoder.decode(plaintext));
     if (!settings || typeof settings !== "object" || Array.isArray(settings)) throw new Error("ข้อมูลห้องเก็บคีย์ไม่ถูกต้อง");
     if (!Array.isArray(settings.history)) settings.history = [];
+    settings.history = migrateHistory(settings.history);
   } else {
     vaultSalt = crypto.getRandomValues(new Uint8Array(16));
     vaultCryptoKey = await deriveKey(passphrase, vaultSalt);
     settings = { githubToken: "", modelBaseUrl: "https://api.openai.com/v1", modelName: "", modelKey: "", history: [] };
-    await persistVault();
   }
+  settings.vaultId = vaultId;
+  byId("vault-id").value = vaultId;
+  byId("vault-id-display").textContent = vaultId;
+  await persistVault();
   byId("vault-passphrase").value = "";
   byId("vault-lock").classList.add("hidden");
   byId("dashboard").classList.remove("hidden");
@@ -156,9 +204,37 @@ function currentSettings() {
 }
 
 async function rememberHistory(question, answer) {
-  settings.history = [{ time: new Date().toISOString(), question, answer }, ...(settings.history || [])].slice(0, 30);
+  settings.history = [
+    { id: crypto.randomUUID(), time: new Date().toISOString(), ...question, answer },
+    ...(settings.history || []),
+  ].slice(0, 30);
   await persistVault();
   renderHistory();
+}
+
+function relevantMemory(repository, path, question) {
+  const terms = typeof Intl.Segmenter === "function"
+    ? [...new Intl.Segmenter("th", { granularity: "word" }).segment(question.toLowerCase())]
+      .filter((segment) => segment.isWordLike && segment.segment.length > 1)
+      .map((segment) => segment.segment)
+    : question.toLowerCase().split(/\W+/).filter((term) => term.length > 2);
+  const memories = (settings?.history || [])
+    .filter((item) => item.repository === repository && typeof item.question === "string" && typeof item.answer === "string")
+    .map((item) => {
+      const pathMatch = item.path === path ? 2 : 0;
+      const previous = `${item.question}\n${item.answer}`.toLowerCase();
+      const overlap = new Set(terms.filter((term) => previous.includes(term))).size;
+      return { item, score: pathMatch + overlap };
+    })
+    .sort((left, right) => right.score - left.score || right.item.time.localeCompare(left.item.time))
+    .slice(0, 3)
+    .map(({ item }) => ({
+      repository: item.repository,
+      path: item.path,
+      question: item.question.slice(0, 1000),
+      answer: item.answer.slice(0, 2000),
+    }));
+  return JSON.stringify(memories);
 }
 
 function renderHistory() {
@@ -170,7 +246,8 @@ function renderHistory() {
     time.className = "history-time";
     time.textContent = new Date(item.time).toLocaleString();
     const text = document.createElement("span");
-    text.textContent = `${item.question}\n${item.answer}`;
+    const location = item.repository ? `${item.repository}${item.path ? ` · ${item.path}` : ""}\n` : "";
+    text.textContent = `${location}${item.question}\n${item.answer}`;
     li.append(time, text);
     list.append(li);
   }
@@ -219,6 +296,7 @@ function clearVaultView() {
   byId("repository").replaceChildren();
   byId("answer").textContent = "";
   byId("history-list").replaceChildren();
+  byId("vault-id-display").textContent = "";
   byId("proposal-status").replaceChildren();
   byId("dashboard").classList.add("hidden");
 }
@@ -276,10 +354,13 @@ byId("ask-button").addEventListener("click", async (event) => {
     const repository = byId("repository").value;
     const path = byId("file-path").value.trim();
     const question = byId("question").value.trim();
+    const memoryContext = byId("include-memory").checked ? relevantMemory(repository, path, question) : "[]";
+    const memoryIncluded = JSON.parse(memoryContext).length > 0;
     if (!repository || !path || !question || !config.githubToken || !config.modelKey || !config.modelName) {
       throw new Error("เลือกรีโพ ใส่พาธ คำถาม และตั้งค่า GitHub/Model API ให้ครบ");
     }
-    if (!window.confirm("การทำงานนี้จะอ่านไฟล์ที่เลือกจาก GitHub และส่งไฟล์กับคำถามไปยัง Model API ที่ตั้งค่าไว้ ดำเนินการหรือไม่?")) return;
+    const memoryNotice = memoryIncluded ? " รวมประวัติที่เกี่ยวข้องจาก vault นี้ด้วย" : "";
+    if (!window.confirm(`การทำงานนี้จะอ่านไฟล์ที่เลือกจาก GitHub และส่งไฟล์กับคำถามไปยัง Model API ที่ตั้งค่าไว้${memoryNotice} ดำเนินการหรือไม่?`)) return;
     setBusy(button, true);
     byId("answer").classList.remove("hidden");
     byId("answer").textContent = "กำลังทำงาน…";
@@ -291,9 +372,10 @@ byId("ask-button").addEventListener("click", async (event) => {
       repository,
       path,
       question,
+      memory_context: memoryContext,
     });
     byId("answer").textContent = result.answer;
-    await rememberHistory(`${repository} · ${path}\n${question}`, result.answer);
+    await rememberHistory({ repository, path, question }, result.answer);
     setStatus("connection-status", "ได้คำตอบแล้ว · ตรวจสอบก่อนนำไปใช้");
   } catch (error) {
     byId("answer").classList.remove("hidden");

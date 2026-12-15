@@ -37,9 +37,11 @@
       <p class="muted">คีย์และประวัติจะถูกเข้ารหัสในเบราว์เซอร์ด้วยรหัสผ่านนี้ก่อนบันทึกลงเครื่อง ไม่ส่งรหัสผ่านห้องเก็บคีย์ไปที่เซิร์ฟเวอร์</p>
       <label for="vault-passphrase">รหัสผ่านห้องเก็บคีย์ (อย่างน้อย 12 ตัวอักษร)</label>
       <input id="vault-passphrase" type="password" autocomplete="current-password" minlength="12" placeholder="ตั้งรหัสผ่านยาวและไม่ซ้ำ">
+      <label for="vault-id">Vault ID (ใส่เฉพาะเมื่อต้องการเปิด vault เดิมจากอุปกรณ์อื่น)</label>
+      <input id="vault-id" type="text" autocomplete="off" placeholder="เว้นว่างเพื่อสร้าง vault ใหม่">
       <button id="unlock-button" class="button primary">ปลดล็อก / สร้างห้องเก็บคีย์</button>
       <p id="vault-status" class="status" role="status">เริ่มต้นด้วยการตั้งรหัสผ่านห้องเก็บคีย์</p>
-      <p class="warning">ถ้าลืมรหัสผ่าน จะกู้คืนคีย์ที่เข้ารหัสไว้ไม่ได้ อย่าใช้เครื่องที่ผู้อื่นเข้าถึงโปรไฟล์เบราว์เซอร์ของคุณได้</p>
+      <p class="warning">ถ้าลืมรหัสผ่าน จะกู้คืน vault ไม่ได้ การใช้ Vault ID เดิมจากอุปกรณ์อื่นต้องใช้ passphrase เดิมด้วย</p>
     </section>
 
     <div id="dashboard" class="dashboard hidden">
@@ -76,6 +78,8 @@
           <button id="connect-github" class="button secondary">อนุมัติและเชื่อมต่อ GitHub</button>
         </div>
         <p id="connection-status" class="status" role="status"></p>
+        <p id="memory-status" class="status" role="status"></p>
+        <p class="muted">Vault ID สำหรับเปิด vault เดิมบนอุปกรณ์อื่น: <code id="vault-id-display"></code>. SQLite เก็บเฉพาะ ciphertext; เมื่อตั้งค่า Supabase จะซิงก์ ciphertext เดียวกันเท่านั้น</p>
         <p class="warning">คีย์จะถูกส่งไปยังเซิร์ฟเวอร์บนเครื่องเมื่อกดใช้งาน และส่งต่อไปยัง GitHub หรือผู้ให้บริการโมเดลตามการกระทำที่เลือกเท่านั้น</p>
       </section>
 
@@ -88,7 +92,8 @@
         <label for="question">ต้องการให้ช่วยอะไร</label>
         <textarea id="question" rows="3" placeholder="อธิบายงานที่ต้องการ เช่น ช่วยสรุปไฟล์นี้ หรือเสนอแนวทางแก้บั๊ก"></textarea>
         <div class="actions"><button id="ask-button" class="button primary">ถามโมเดล</button></div>
-        <p class="muted">การถามจะส่งเฉพาะไฟล์ที่เลือกและคำถามไปยัง Model API ที่ตั้งค่าไว้ ไฟล์ต้องไม่เกิน 50,000 ตัวอักษร</p>
+        <label class="memory-toggle"><input id="include-memory" type="checkbox" checked> แนบประวัติที่เกี่ยวข้องจาก vault นี้ไปให้โมเดล</label>
+        <p class="muted">เมื่อเลือก ระบบจะแนบประวัติสูงสุด 3 รายการจากรีโพเดียวกันไปกับไฟล์และคำถาม หลังจากยืนยัน การตั้งค่านี้ส่งไปยัง Model API ที่เลือก ไฟล์ต้องไม่เกิน 50,000 ตัวอักษร</p>
         <div id="answer" class="answer hidden" aria-live="polite"></div>
       </section>
 
