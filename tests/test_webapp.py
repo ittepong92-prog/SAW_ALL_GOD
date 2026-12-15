@@ -1,0 +1,55 @@
+import json
+import threading
+import unittest
+from http.server import ThreadingHTTPServer
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from saw_all_god.webapp import AgentHandler, repository_name
+
+
+class WebAppTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), AgentHandler)
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.base_url = f"http://127.0.0.1:{cls.server.server_port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=2)
+
+    def test_dashboard_serves_content_security_policy(self):
+        with urlopen(self.base_url) as response:
+            body = response.read().decode()
+            self.assertEqual(response.status, 200)
+            self.assertIn("Content-Security-Policy", response.headers)
+            self.assertIn("ผู้ช่วยดูแล GitHub", body)
+
+    def test_health_endpoint(self):
+        with urlopen(f"{self.base_url}/api/health") as response:
+            self.assertEqual(json.loads(response.read()), {"status": "ok"})
+
+    def test_rejects_cross_origin_post(self):
+        request = Request(
+            f"{self.base_url}/api/repos",
+            data=b"{}",
+            method="POST",
+            headers={"Content-Type": "application/json", "Origin": "http://attacker.example"},
+        )
+        with self.assertRaises(HTTPError) as raised:
+            urlopen(request)
+        self.assertEqual(raised.exception.code, 403)
+
+    def test_repository_name_requires_owner_and_repo(self):
+        self.assertEqual(repository_name("owner/project-name"), ("owner", "project-name"))
+        for value in ("owner", "owner/repo/extra", "owner/../repo", "/repo"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                repository_name(value)
+
+
+if __name__ == "__main__":
+    unittest.main()
