@@ -33,6 +33,12 @@ class WebAppTests(unittest.TestCase):
         with urlopen(f"{self.base_url}/api/health") as response:
             self.assertEqual(json.loads(response.read()), {"status": "ok"})
 
+    def test_rejects_unexpected_host_header(self):
+        request = Request(f"{self.base_url}/api/health", headers={"Host": "127.0.0.1:1234"})
+        with self.assertRaises(HTTPError) as raised:
+            urlopen(request)
+        self.assertEqual(raised.exception.code, 403)
+
     def test_rejects_cross_origin_post(self):
         request = Request(
             f"{self.base_url}/api/repos",

@@ -74,6 +74,8 @@ def ask_model(
             result = json.loads(response.read())
     except HTTPError as exc:
         raise ModelError(f"Model endpoint returned HTTP {exc.code}") from exc
+    except TimeoutError as exc:
+        raise ModelError("Model endpoint request timed out") from exc
     except URLError as exc:
         raise ModelError(f"Could not reach model endpoint: {exc.reason}") from exc
     try:

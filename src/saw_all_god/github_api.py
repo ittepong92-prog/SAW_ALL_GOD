@@ -46,6 +46,8 @@ class GitHubClient:
             except (json.JSONDecodeError, AttributeError):
                 detail = str(exc)
             raise GitHubError(f"GitHub API returned {exc.code}: {detail}", exc.code) from exc
+        except TimeoutError as exc:
+            raise GitHubError("GitHub API request timed out") from exc
         except URLError as exc:
             raise GitHubError(f"Could not reach GitHub API: {exc.reason}") from exc
         if not raw:

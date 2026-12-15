@@ -70,7 +70,8 @@ class AgentHandler(BaseHTTPRequestHandler):
         self.send_header(
             "Content-Security-Policy",
             "default-src 'self'; connect-src 'self'; img-src 'self' data:; "
-            "style-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+            "style-src 'self'; script-src 'self'; object-src 'none'; form-action 'self'; "
+            "base-uri 'none'; frame-ancestors 'none'",
         )
         self.end_headers()
         self.wfile.write(body)
@@ -107,6 +108,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             _response_json(self, 400, {"error": "Invalid Content-Length"})
             return
         if length <= 0 or length > MAX_REQUEST_BYTES:
+            self.close_connection = True
             _response_json(self, 413, {"error": "Request body is empty or too large"})
             return
         try:

@@ -141,7 +141,7 @@ byId("unlock-button").addEventListener("click", async () => {
     setStatus("vault-status", "กำลังปลดล็อก…");
     await unlockVault();
   } catch (error) {
-    setStatus("vault-status", error.message.includes("OperationError") ? "รหัสผ่านไม่ถูกต้อง หรือข้อมูลห้องเก็บคีย์เสียหาย" : error.message, true);
+    setStatus("vault-status", error.name === "OperationError" ? "รหัสผ่านไม่ถูกต้อง หรือข้อมูลห้องเก็บคีย์เสียหาย" : error.message, true);
   }
 });
 
@@ -270,7 +270,12 @@ byId("propose-button").addEventListener("click", async (event) => {
 
 byId("clear-history").addEventListener("click", async () => {
   if (!window.confirm("ลบประวัติคำถามและคำตอบจากห้องเก็บคีย์นี้หรือไม่?")) return;
-  settings.history = [];
-  await persistVault();
-  renderHistory();
+  try {
+    settings.history = [];
+    await persistVault();
+    renderHistory();
+    setStatus("connection-status", "ล้างประวัติแล้ว");
+  } catch (error) {
+    setStatus("connection-status", error.message, true);
+  }
 });
