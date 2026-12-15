@@ -10,13 +10,14 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
-from .github_api import GitHubClient, GitHubError
+from .github_api import GitHubClient, GitHubError, PublicGitHubClient
 from .model import ModelError, ask_model
 from .paths import validate_repo_path
 from .awakening import audit, CHECKS
 from .mission import MissionStore, REPOSITORY
 from .chat import discover, validate_message, safe_entry
 from .coding import generate, parse_proposal, allowed_proposal_path
+from .owner_overview import overview
 
 
 MAX_REQUEST_BYTES = 300_000
@@ -114,6 +115,7 @@ class AgentHandler(BaseHTTPRequestHandler):
         static_files = {
             "/": ("index.html", "text/html; charset=utf-8"),
             "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+            "/vault_store.js": ("vault_store.js", "text/javascript; charset=utf-8"),
             "/styles.css": ("styles.css", "text/css; charset=utf-8"),
         }
         if route not in static_files:
@@ -149,7 +151,9 @@ class AgentHandler(BaseHTTPRequestHandler):
             if route == "/api/repos":
                 result = self._list_repositories(payload)
             elif route == "/api/ask":
-                result = self._ask(payload)
+                raise ValueError("Use the bounded GOD chat instead of the legacy model route")
+            elif route == "/api/owner/overview":
+                result = self._overview(payload)
             elif route == "/api/chat/model":
                 result = self._chat_model(payload)
             elif route == "/api/chat/propose":
@@ -207,6 +211,23 @@ class AgentHandler(BaseHTTPRequestHandler):
         )
         return {"answer": answer}
 
+    def _read_client(self,payload):
+        token=payload.get("github_token")
+        if token is None or token=="":
+            return PublicGitHubClient()
+        return self._client(payload)
+
+    def _overview(self,payload):
+        if payload!={"approved":True}:
+            raise ValueError("Explicit overview approval required")
+        path=getattr(self.server,"mission_state_path",Path.home()/".god-private"/"mission.sqlite")
+        try:
+            path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+            with MissionStore(path) as store:
+                return overview(store)
+        except (sqlite3.Error,OSError):
+            raise ValueError("Mission state unavailable") from None
+
     def _chat_model(self, payload: dict) -> dict:
         if payload.get("approved") is not True:
             raise ValueError("Explicit approval for OpenAI request required")
@@ -227,7 +248,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             with MissionStore(path) as store:
                 if store.is_stopped():
                     return {"state":"blocked","reason":"owner_stop","answer":"Owner stopped missions","files":[],"model_calls":0}
-                context = discover(self._client(payload),message,draft=True)
+                context = discover(self._read_client(payload),message,draft=True)
                 if mode == "code" and not context["files"]:
                     raise ValueError("No relevant file found for replacement")
                 context = {k:context[k] for k in ("repository","commit","files")}
@@ -300,7 +321,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             with MissionStore(path) as store:
                 if store.is_stopped():
                     return {"state": "blocked", "answer": "Owner stopped missions", "files": [], "model_calls": 0}
-                return discover(self._client(payload), message)
+                return discover(self._read_client(payload), message)
         except (sqlite3.Error, OSError):
             raise ValueError("Mission state unavailable; chat stopped") from None
 
@@ -316,7 +337,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             with MissionStore(path) as store:
                 if store.is_stopped():
                     return {"state": "blocked", "reason": "owner_stop", "checks": {}}
-                client = self._client(payload)
+                client = self._read_client(payload)
                 owner, repo = REPOSITORY.split("/")
                 ref = client.request("GET", f"{client.repo_path(owner, repo)}/git/ref/heads/main")["object"]["sha"]
                 return audit(store, client, uuid4().hex, ref, goal)
