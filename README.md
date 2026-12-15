@@ -12,6 +12,12 @@ An open-source, user-controlled GitHub coding-agent foundation. It can inspect r
 
 Never commit tokens or model API keys. The web dashboard encrypts credentials and local question history in the browser with AES-GCM; a passphrase-derived key is not sent to the server. If you forget the passphrase, the encrypted vault cannot be recovered. Anyone with access to your unlocked browser profile can use its secrets.
 
+## Universal Adaptive Intelligence profile
+
+The agent's model instructions now follow the eight principles in [AGENT_PROFILE.md](AGENT_PROFILE.md): understand intent, reason transparently, use only authorized context and tools, be clear about memory and task scope, report activity honestly, and wait for approval before writes. The profile does not grant capabilities the app does not have; current limitations are documented there.
+
+ChatGPT Plus cannot be used as an API/plugin credential by this app. To call an OpenAI model, configure an OpenAI API key separately; API usage is billed separately from ChatGPT Plus. The profile may be copied into a Custom GPT's instructions, but that alone does not grant repository access.
+
 ## Install
 
 ```bash
