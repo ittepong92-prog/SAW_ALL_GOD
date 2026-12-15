@@ -20,3 +20,24 @@ Stop is persistent for that state file and prevents new dispatches. It cannot in
 - Connect trusted planner/model adapter only after live credential access, verified pricing, hard request limits and usage reconciliation; fail closed if price or quota is unknown. Existing chat endpoints are not yet governed by this ledger.
 - Connect owner-facing chat mission controls, scoped tools, safe write proposals and independent test/review workflow.
 - Verified commit signatures, protected branch review, integrated regression and owner-authorized release still required. No direct main writes, permissions changes or deployment.
+
+
+## GOD AWAKENING: first autonomous read-only task
+
+After release, unlock the existing browser vault and click **ตรวจระบบ GOD**.
+No new credentials are required if the existing GitHub PAT has Contents read
+access to SAW_ALL_GOD. The fixed planner selects identity, memory, budget,
+model, tools, CI configuration and documentation checks, pins main to its
+current commit, checks Git blob hashes and records metadata-only receipts.
+Missing identity/memory files trigger a bounded alternative lookup; access
+denial or integrity mismatch stops immediately. Independent missing files
+produce partial results. No model API, shell command, write or merge occurs.
+A verified receipt confirms file integrity only, not an installed capability,
+successful workflow or provider access. The UI reports partial and blocked
+results honestly. Checkpoints are in the existing mission database.
+
+The goal names are a finite, trusted allowlist, not open-ended model planning.
+The legacy chat API is outside the budget ledger; paid autonomous calls remain
+disabled pending trusted pricing, billing reconciliation and real provider
+validation. Do not treat the USD 2 reservation ceiling as an account-wide
+provider spending cap.

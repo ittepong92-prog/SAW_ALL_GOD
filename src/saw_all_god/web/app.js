@@ -703,3 +703,34 @@ byId("chat-form").addEventListener("submit", async (event) => {
 });
 
 initializeAccess();
+
+
+// One owner click starts the scoped, read-only audit using the existing vault.
+byId("god-audit").addEventListener("click", async (event) => {
+  if (!vaultCryptoKey || byId("chat-send").disabled) return;
+  const config = currentSettings();
+  if (!config.githubToken) {
+    setStatus("chat-status", "ยังไม่มี GitHub Token ใน Vault เดิม", true);
+    return;
+  }
+  if (!confirm("ตรวจ SAW_ALL_GOD ที่ main แบบอ่านอย่างเดียว ไม่เรียก Model API และไม่แก้ไฟล์?")) return;
+  const epoch = chatEpoch;
+  setBusy(event.currentTarget, true);
+  byId("chat-send").disabled = true;
+  setStatus("chat-status", "กำลังตรวจระบบ GOD…");
+  try {
+    const result = await api("/api/mission/audit", {approved: true, goal: "all", github_token: config.githubToken});
+    if (epoch !== chatEpoch || !vaultCryptoKey) return;
+    const report = ["GOD audit: " + result.state, "Commit: " + result.commit,
+      ...Object.entries(result.checks).map(([name, item]) => name + ": " + item.state + " · " + item.path),
+      "Model API: $0 · ไม่ได้ทดสอบการรันโค้ดหรือ API จริง"].join("\n");
+    chatMessages.push({role: "user", content: "ตรวจระบบ GOD"}, {role: "assistant", content: report});
+    renderChat();
+    setStatus("chat-status", "");
+  } catch (error) {
+    if (epoch === chatEpoch && vaultCryptoKey) setStatus("chat-status", error.message, true);
+  } finally {
+    setBusy(byId("god-audit"), false);
+    if (epoch === chatEpoch && vaultCryptoKey) byId("chat-send").disabled = false;
+  }
+});

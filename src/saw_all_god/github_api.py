@@ -102,7 +102,9 @@ class GitHubClient:
 
     def read_file(self, owner: str, repo: str, path: str, ref: str | None = None) -> tuple[str, str]:
         result = self.get_file(owner, repo, path, ref)
-        if not result or result.get("type") != "file" or result.get("encoding") != "base64":
+        if result is None:
+            raise GitHubError("The requested file is missing", 404)
+        if result.get("type") != "file" or result.get("encoding") != "base64":
             raise GitHubError("The requested path is missing, is not a file, or is too large for the Contents API")
         content = base64.b64decode(result["content"], validate=False).decode("utf-8")
         return content, result["sha"]

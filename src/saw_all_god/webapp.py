@@ -13,6 +13,8 @@ from .github_api import GitHubClient, GitHubError
 from .model import ModelError, ask_model, chat_model
 from .paths import validate_repo_path
 from .drive_memory import DriveMemory, DriveError
+from .awakening import audit, CHECKS
+from .mission import MissionStore, REPOSITORY
 
 
 MAX_REQUEST_BYTES = 300_000
@@ -152,6 +154,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                 result = self._chat(payload)
             elif route in {"/api/drive/status", "/api/drive/search", "/api/drive/remember"}:
                 result = self._drive(route, payload)
+            elif route == "/api/mission/audit":
+                result = self._audit(payload)
             elif route == "/api/propose":
                 result = self._propose(payload)
             else:
@@ -229,6 +233,20 @@ class AgentHandler(BaseHTTPRequestHandler):
         if payload.get("include_documents") is True:
             notes = store._bounded(notes + store.recall_documents(question))
         return {"notes": notes}
+
+    def _audit(self, payload: dict) -> dict:
+        if payload.get("approved") is not True:
+            raise ValueError("Explicit approval is required for repository audit")
+        goal = required_text(payload, "goal", 20)
+        if goal not in CHECKS and goal != "all":
+            raise ValueError("Unsupported audit goal")
+        client = self._client(payload)
+        owner, repo = REPOSITORY.split("/")
+        ref = client.request("GET", f"{client.repo_path(owner, repo)}/git/ref/heads/main")["object"]["sha"]
+        path = Path.home() / ".god-private" / "mission.sqlite"
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with MissionStore(path) as store:
+            return audit(store, client, uuid4().hex, ref, goal)
 
     def _propose(self, payload: dict) -> dict:
         if payload.get("approved") is not True:
