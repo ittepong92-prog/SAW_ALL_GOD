@@ -29,6 +29,11 @@ class AskModelValidationTests(unittest.TestCase):
             with self.assertRaisesRegex(ModelError, "endpoint URL"):
                 ask_model("question", "file.py", "content")
 
+    def test_rejects_credentials_in_endpoint_url(self):
+        with patch.dict(os.environ, {"SAW_MODEL_BASE_URL": "https://user:pass@example.com/v1"}):
+            with self.assertRaisesRegex(ModelError, "without credentials"):
+                ask_model("question", "file.py", "content")
+
 
 if __name__ == "__main__":
     unittest.main()
