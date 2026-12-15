@@ -12,6 +12,7 @@ from uuid import uuid4
 from .github_api import GitHubClient, GitHubError
 from .model import ModelError, ask_model, chat_model
 from .paths import validate_repo_path
+from .drive_memory import DriveMemory, DriveError
 
 
 MAX_REQUEST_BYTES = 300_000
@@ -149,6 +150,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                 result = self._ask(payload)
             elif route == "/api/chat":
                 result = self._chat(payload)
+            elif route in {"/api/drive/status", "/api/drive/search", "/api/drive/remember"}:
+                result = self._drive(route, payload)
             elif route == "/api/propose":
                 result = self._propose(payload)
             else:
@@ -157,7 +160,7 @@ class AgentHandler(BaseHTTPRequestHandler):
         except (ValueError, KeyError, json.JSONDecodeError) as exc:
             _response_json(self, 400, {"error": str(exc)})
             return
-        except (GitHubError, ModelError) as exc:
+        except (GitHubError, ModelError, DriveError) as exc:
             _response_json(self, 502, {"error": str(exc)})
             return
         _response_json(self, 200, result)
@@ -211,6 +214,21 @@ class AgentHandler(BaseHTTPRequestHandler):
             model=required_text(payload, "model_name", 300),
         )
         return {"answer": answer}
+
+    def _drive(self, route: str, payload: dict) -> dict:
+        if payload.get("approved") is not True:
+            raise ValueError("Explicit approval is required for Drive memory access")
+        store = DriveMemory.from_env()
+        if route == "/api/drive/status":
+            return store.status()
+        if route == "/api/drive/remember":
+            return store.remember(required_text(payload, "note", 2000),
+                                  required_text(payload, "category", 30))
+        question = required_text(payload, "question", 10000)
+        notes = store.recall(question)
+        if payload.get("include_documents") is True:
+            notes = store._bounded(notes + store.recall_documents(question))
+        return {"notes": notes}
 
     def _propose(self, payload: dict) -> dict:
         if payload.get("approved") is not True:

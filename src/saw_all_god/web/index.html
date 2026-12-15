@@ -62,6 +62,14 @@
       </section>
       <details id="tools-menu" class="tools-menu">
         <summary>เครื่องมือและการตั้งค่า</summary>
+      <details id="drive-menu" class="panel memory-menu">
+        <summary>ความจำกลาง · Google Drive</summary>
+        <p class="muted">อ่านและเพิ่มบันทึกเฉพาะ GOD_MEMORY_CORE ที่ตั้งค่าในเครื่อง · ไม่คัดลอกข้อมูลลง GitHub</p>
+        <button id="drive-check" class="button secondary" type="button">ตรวจการเชื่อมต่อ</button>
+        <label class="memory-option"><input id="drive-enable" type="checkbox"> อนุญาตค้นความจำกลางและชื่อเอกสารที่ตรงคำถาม ส่งส่วนที่เกี่ยวข้องไปยังโมเดลที่เลือกในเซสชันนี้</label>
+        <p class="muted">พิมพ์ “จำใน Drive ว่า …” เพื่อเพิ่มบันทึกหลังยืนยัน ข้อมูลไม่เข้ารหัสด้วย Vault บน Drive ห้ามใส่ข้อมูลลับ</p>
+        <p id="drive-status" class="status" role="status"></p>
+      </details>
       <details id="memory-menu" class="panel memory-menu">
         <summary>ความจำ GOD (เฉพาะเครื่อง)</summary>
         <p class="muted">บันทึกข้อมูลที่ต้องการให้ GOD จำได้ หรือพิมพ์ “จำว่า …” ในแชท ข้อมูลเข้ารหัสและเก็บในฐานข้อมูลของเบราว์เซอร์ ไม่ใช่หน่วยความจำร่วมบนคลาวด์</p>

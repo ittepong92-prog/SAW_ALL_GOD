@@ -56,6 +56,56 @@ In **เครื่องมือและการตั้งค่า → �
 
 Optionally enable automatic relevant-note recall for the selected model endpoint. It is off by default, requires consent each unlock and after endpoint changes, and sends at most four matching notes (6,000 characters total). Notes are untrusted reference data, not policy or instructions. Use only non-sensitive project facts, tasks and lessons; obvious credential formats are rejected but filtering is not exhaustive. The model cannot create/delete notes or change policies. Inspect or delete notes in the menu; disabling recall, deleting notes or changing the endpoint starts a fresh chat context. This is local provisional memory, not synchronization with the authorized GOD_MEMORY_CORE shared folder or a cloud database. Existing vault data is not migrated or overwritten.
 
+## Shared Google Drive memory (optional, owner-configured)
+
+The Drive adapter uses a dedicated Google Cloud service account and a private
+`GOD_MEMORY_CORE/01_KNOWLEDGE/GOD_MEMORY_LEDGER` spreadsheet (tab `Memory`;
+header `id,created_at_utc,category,note,source`). The app never uploads its
+memory or credentials to GitHub. The original encrypted local memory remains
+available independently. Drive data is private to the granted Google account
+and is not encrypted with the local Vault key; do not save sensitive notes.
+
+Setup on a trusted local machine:
+
+1. In your existing authorized Google Cloud project, enable Google Drive API
+   and Google Sheets API. Create a dedicated service account with no project
+   roles and no domain-wide delegation. If policy permits, create a JSON key
+   and keep it outside the repository with owner-only file access; never
+   commit it or paste it in chat. Prefer managed/keyless credentials in a
+   future production deployment.
+2. Share **only** GOD_MEMORY_CORE as Viewer with the service account email.
+   Share only the pre-created GOD_MEMORY_LEDGER spreadsheet as Editor.
+   Do not grant access to My Drive or unrelated folders. A service account
+   need not own or create files in My Drive for this adapter.
+3. Install the optional authentication extra after dependency review:
+   `python -m pip install -e ".[drive]"`.
+4. In Windows CMD set the local environment variables (replace placeholders
+   with the IDs from the owner's private Drive links and actual local path):
+   ```bat
+   set "GOD_DRIVE_ROOT_ID=<private-folder-id>"
+   set "GOD_DRIVE_LEDGER_ID=<private-spreadsheet-id>"
+   set "GOD_DRIVE_SERVICE_ACCOUNT_FILE=C:\Users\User\.god-private\drive-service-account.json"
+   saw-web
+   ```
+5. Unlock the existing vault, open Tools → Google Drive, and check the
+   connection. Enable recall only for the chosen model endpoint. To append
+   an owner-approved note, type `จำใน Drive ว่า ...` and confirm.
+
+The server uses fixed IDs from its environment (not model/client-supplied
+IDs), checks exact parent relationships, rejects shortcuts and moved files,
+and only appends RAW rows to the one ledger. It searches up to 1,000 ledger
+notes by keyword and matches Google Docs by title in the six approved
+immediate subfolders, exports at most two matching documents as text, and
+supplies up to four bounded excerpts (6,000 characters total). There is no
+recursive or semantic search, file creation/deletion, sharing modification,
+arbitrary sheet update, model-driven write, or background work. Consent is
+required each unlock and endpoint change. The browser receives only bounded
+notes; the service account key stays on the server. All reference content is
+untrusted, including identity documents. Review sensitive data before
+enabling recall; credential detection is not exhaustive. Revoke sharing or
+the credential to disconnect. A local-mode server is intended for a trusted
+single-user machine; do not expose the service to other users.
+
 The dashboard can:
 
 - Read one selected repository file and send that file plus your question to your configured model endpoint.

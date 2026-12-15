@@ -9,6 +9,7 @@ let chatMessages = [];
 let chatEpoch = 0;
 let chatEndpoint = "";
 let memoryEndpoint = "";
+let driveEndpoint = "";
 let memoryBusy = false;
 
 const byId = (id) => document.getElementById(id);
@@ -94,6 +95,8 @@ async function unlockVault() {
   renderHistory();
   memoryEndpoint = "";
   byId("memory-enable").checked = false;
+  driveEndpoint = "";
+  byId("drive-enable").checked = false;
   const unlockedKey = vaultCryptoKey;
   refreshMemory().catch(error => { if (vaultCryptoKey === unlockedKey) setStatus("memory-status", error.message, true); });
   setStatus("connection-status", "ปลดล็อกแล้ว · คีย์จะบันทึกเมื่อกดปุ่มบันทึกหรือเริ่มใช้งาน");
@@ -230,6 +233,10 @@ function clearVaultView() {
   memoryEndpoint = "";
   byId("memory-enable").checked = false;
   byId("memory-list").replaceChildren();
+  driveEndpoint = "";
+  byId("drive-enable").checked = false;
+  byId("drive-menu").open = false;
+  setStatus("drive-status", "");
   byId("memory-menu").open = false;
   setStatus("memory-status", "");
   byId("tools-menu").open = false;
@@ -430,6 +437,12 @@ byId("model-picker").addEventListener("click", () => {
 byId("model-name").addEventListener("input", updateChatModel);
 byId("model-base-url").addEventListener("input", () => {
   updateChatModel();
+  if (driveEndpoint && driveEndpoint !== byId("model-base-url").value.trim()) {
+    driveEndpoint = "";
+    byId("drive-enable").checked = false;
+    resetChat();
+    setStatus("drive-status", "ปลายทางเปลี่ยนแล้ว · ปิดความจำ Drive");
+  }
   if (memoryEndpoint && memoryEndpoint !== byId("model-base-url").value.trim()) {
     memoryEndpoint = "";
     byId("memory-enable").checked = false;
@@ -543,11 +556,72 @@ byId("memory-clear").addEventListener("click", async () => {
   finally { memoryBusy = false; }
 });
 
+byId("drive-check").addEventListener("click", async () => {
+  if (!vaultCryptoKey || !window.confirm("ตรวจการเชื่อมต่อฐานความจำกลางบน Drive หรือไม่?")) return;
+  const key = vaultCryptoKey;
+  try {
+    const result = await api("/api/drive/status", {approved: true});
+    if (vaultCryptoKey === key) setStatus("drive-status", "เชื่อมต่อแล้ว · " + result.notes + " บันทึก");
+  } catch (error) { if (vaultCryptoKey === key) setStatus("drive-status", error.message, true); }
+});
+
+byId("drive-enable").addEventListener("change", () => {
+  if (!byId("drive-enable").checked) {
+    driveEndpoint = "";
+    resetChat();
+    setStatus("drive-status", "ปิดการค้นความจำกลางแล้ว");
+    return;
+  }
+  const endpoint = byId("model-base-url").value.trim();
+  try {
+    const url = new URL(endpoint);
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost","127.0.0.1","[::1]"].includes(url.hostname))) throw new Error();
+    if (url.username || url.password || url.search || url.hash) throw new Error();
+  } catch {
+    byId("drive-enable").checked = false;
+    setStatus("drive-status", "ตั้งค่า Model API URL ให้ถูกต้อง", true);
+    return;
+  }
+  if (!vaultCryptoKey || !window.confirm("อนุญาตให้ค้นบันทึกและเอกสารใน GOD_MEMORY_CORE แล้วส่งเฉพาะส่วนที่ตรงคำถามไปยัง " + endpoint + " ในเซสชันนี้หรือไม่?")) {
+    byId("drive-enable").checked = false;
+    return;
+  }
+  driveEndpoint = endpoint;
+  setStatus("drive-status", "เปิดค้นความจำกลางแล้ว");
+});
+
 byId("chat-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!vaultCryptoKey || byId("chat-send").disabled) return;
   const question = byId("chat-input").value.trim();
   if (!question) return;
+  const driveRemember = question.match(/^(?:จำใน\s*drive\s*ว่า|remember\s*in\s*drive:)\s*(.+)$/is);
+  if (driveRemember) {
+    const note = driveRemember[1].trim();
+    const config = currentSettings();
+    if ([config.githubToken, config.modelKey].some(key => key && note.includes(key))) {
+      setStatus("chat-status", "ห้ามเก็บคีย์หรือรหัสลับในความจำ", true); return;
+    }
+    if (!window.confirm("เพิ่มบันทึกนี้ใน GOD_MEMORY_LEDGER บน Drive ส่วนตัวหรือไม่?")) return;
+    const epoch = chatEpoch;
+    byId("chat-input").disabled = true;
+    byId("chat-send").disabled = true;
+    try {
+      const receipt = await api("/api/drive/remember", {approved: true, note, category: "knowledge"});
+      if (epoch === chatEpoch && vaultCryptoKey && receipt.saved) {
+        byId("chat-input").value = "";
+        setStatus("chat-status", "บันทึกความจำกลางแล้ว · ID " + receipt.id);
+      }
+    } catch (error) {
+      if (epoch === chatEpoch && vaultCryptoKey) setStatus("chat-status", error.message, true);
+    } finally {
+      if (epoch === chatEpoch && vaultCryptoKey) {
+        byId("chat-input").disabled = false;
+        byId("chat-send").disabled = false;
+      }
+    }
+    return;
+  }
   const remember = question.match(/^(?:จำว่า|remember:)\s*(.+)$/is);
   if (remember) {
     const epoch = chatEpoch;
@@ -586,6 +660,20 @@ byId("chat-form").addEventListener("submit", async (event) => {
     }
     if (epoch !== chatEpoch || !vaultCryptoKey) return;
     if (notes.length && (memoryEndpoint !== config.modelBaseUrl || !byId("memory-enable").checked)) return;
+    if (driveEndpoint === config.modelBaseUrl && byId("drive-enable").checked) {
+      const found = await api("/api/drive/search", {approved: true, question, include_documents: true});
+      if (epoch !== chatEpoch || !vaultCryptoKey || driveEndpoint !== config.modelBaseUrl || !byId("drive-enable").checked) return;
+      const merged = [];
+      let count = 0;
+      for (const note of [...found.notes, ...notes]) {
+        const length = Array.from(note).length;
+        if (merged.length === 4) break;
+        if (length <= 2000 && count + length <= 6000 && !merged.includes(note)) {
+          merged.push(note); count += length;
+        }
+      }
+      notes = merged;
+    }
     const reserved = notes.reduce((sum, note) => sum + Array.from(note).length, 0);
     const messages = recentChat(question, reserved);
     const result = await api("/api/chat", {
