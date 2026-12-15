@@ -1,0 +1,225 @@
+import argparse
+import json
+import re
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import quote, urlsplit
+from uuid import uuid4
+
+from .github_api import GitHubClient, GitHubError
+from .model import ModelError, ask_model
+from .paths import validate_repo_path
+
+
+MAX_REQUEST_BYTES = 300_000
+STATIC_DIR = Path(__file__).with_name("web")
+
+
+def required_text(payload: dict, key: str, max_length: int, *, allow_empty: bool = False) -> str:
+    value = payload.get(key)
+    if not isinstance(value, str) or len(value) > max_length or (not allow_empty and not value.strip()):
+        raise ValueError(f"Invalid or missing field: {key}")
+    return value
+
+
+def repository_name(value: str) -> tuple[str, str]:
+    parts = value.split("/")
+    if len(parts) != 2 or not all(re.fullmatch(r"[A-Za-z0-9_.-]+", part) for part in parts):
+        raise ValueError("Repository must be written as OWNER/REPO")
+    return parts[0], parts[1]
+
+
+def _response_json(handler: BaseHTTPRequestHandler, status: int, data: dict) -> None:
+    body = json.dumps(data).encode("utf-8")
+    handler.send_response(status)
+    handler.send_header("Content-Type", "application/json; charset=utf-8")
+    handler.send_header("Content-Length", str(len(body)))
+    handler.send_header("Cache-Control", "no-store")
+    handler.send_header("X-Content-Type-Options", "nosniff")
+    handler.end_headers()
+    handler.wfile.write(body)
+
+
+class AgentHandler(BaseHTTPRequestHandler):
+    server_version = "SAWLocal/0.1"
+
+    def log_message(self, format, *args):
+        return
+
+    def _allowed_host(self) -> bool:
+        host = self.headers.get("Host", "").lower()
+        return host.startswith("127.0.0.1:") or host.startswith("localhost:")
+
+    def _allowed_origin(self) -> bool:
+        origin = self.headers.get("Origin")
+        if origin is None:
+            return True
+        port = self.server.server_port
+        return origin in {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+
+    def _send_static(self, filename: str, content_type: str) -> None:
+        body = (STATIC_DIR / filename).read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; connect-src 'self'; img-src 'self' data:; "
+            "style-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+        )
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if not self._allowed_host():
+            _response_json(self, 403, {"error": "Use this app through localhost only"})
+            return
+        route = urlsplit(self.path).path
+        if route == "/api/health":
+            _response_json(self, 200, {"status": "ok"})
+            return
+        static_files = {
+            "/": ("index.html", "text/html; charset=utf-8"),
+            "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+            "/styles.css": ("styles.css", "text/css; charset=utf-8"),
+        }
+        if route not in static_files:
+            _response_json(self, 404, {"error": "Not found"})
+            return
+        filename, content_type = static_files[route]
+        self._send_static(filename, content_type)
+
+    def do_POST(self):
+        if not self._allowed_host() or not self._allowed_origin():
+            _response_json(self, 403, {"error": "Request origin is not allowed"})
+            return
+        if self.headers.get_content_type() != "application/json":
+            _response_json(self, 415, {"error": "Content-Type must be application/json"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            _response_json(self, 400, {"error": "Invalid Content-Length"})
+            return
+        if length <= 0 or length > MAX_REQUEST_BYTES:
+            _response_json(self, 413, {"error": "Request body is empty or too large"})
+            return
+        try:
+            payload = json.loads(self.rfile.read(length))
+            if not isinstance(payload, dict):
+                raise ValueError("Request body must be a JSON object")
+            route = urlsplit(self.path).path
+            if route == "/api/repos":
+                result = self._list_repositories(payload)
+            elif route == "/api/ask":
+                result = self._ask(payload)
+            elif route == "/api/propose":
+                result = self._propose(payload)
+            else:
+                _response_json(self, 404, {"error": "Not found"})
+                return
+        except (ValueError, KeyError, json.JSONDecodeError) as exc:
+            _response_json(self, 400, {"error": str(exc)})
+            return
+        except (GitHubError, ModelError) as exc:
+            _response_json(self, 502, {"error": str(exc)})
+            return
+        _response_json(self, 200, result)
+
+    @staticmethod
+    def _client(payload: dict) -> GitHubClient:
+        token = required_text(payload, "github_token", 10_000)
+        return GitHubClient(token)
+
+    def _list_repositories(self, payload: dict) -> dict:
+        repos = self._client(payload).list_repositories()
+        return {
+            "repositories": [
+                {
+                    "full_name": repo["full_name"],
+                    "private": repo.get("private", False),
+                    "default_branch": repo.get("default_branch", "main"),
+                    "description": repo.get("description") or "",
+                }
+                for repo in repos
+            ]
+        }
+
+    def _ask(self, payload: dict) -> dict:
+        client = self._client(payload)
+        owner, repo = repository_name(required_text(payload, "repository", 200))
+        path = validate_repo_path(required_text(payload, "path", 500))
+        question = required_text(payload, "question", 10_000)
+        metadata = client.get_repository(owner, repo)
+        content, _ = client.read_file(owner, repo, path, metadata["default_branch"])
+        answer = ask_model(
+            question,
+            path,
+            content,
+            base_url=required_text(payload, "model_base_url", 2_000),
+            api_key=required_text(payload, "model_api_key", 10_000),
+            model=required_text(payload, "model_name", 300),
+        )
+        return {"answer": answer}
+
+    def _propose(self, payload: dict) -> dict:
+        if payload.get("approved") is not True:
+            raise ValueError("Explicit approval is required before creating a branch and pull request")
+        client = self._client(payload)
+        owner, repo = repository_name(required_text(payload, "repository", 200))
+        path = validate_repo_path(required_text(payload, "path", 500))
+        content = required_text(payload, "content", 200_000, allow_empty=True)
+        title = required_text(payload, "title", 256)
+        metadata = client.get_repository(owner, repo)
+        base = metadata["default_branch"]
+        ref_name = quote(f"heads/{base}", safe="")
+        ref = client.request("GET", f"{client.repo_path(owner, repo)}/git/ref/{ref_name}")
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+        slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "change"
+        branch = f"saw-agent/{stamp}-{slug}-{uuid4().hex[:8]}"
+        client.create_branch(owner, repo, branch, ref["object"]["sha"])
+        current_file = client.get_file(owner, repo, path, branch)
+        client.put_file(
+            owner,
+            repo,
+            path,
+            content,
+            branch,
+            f"SAW agent: {title}",
+            current_file["sha"] if current_file else None,
+        )
+        pr = client.open_pull_request(
+            owner,
+            repo,
+            title,
+            "Proposed by SAW_ALL_GOD local web app. Review the diff and checks before merging.",
+            branch,
+            base,
+        )
+        return {"url": pr["html_url"], "branch": branch}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run the SAW_ALL_GOD local web dashboard")
+    parser.add_argument("--port", type=int, default=8765)
+    args = parser.parse_args()
+    if not 1024 <= args.port <= 65535:
+        parser.error("--port must be between 1024 and 65535")
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), AgentHandler)
+    server.daemon_threads = True
+    print(f"SAW_ALL_GOD is listening at http://127.0.0.1:{args.port} (local machine only)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>SAW_ALL_GOD · Local Copilot</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">SAW_ALL_GOD · LOCAL AGENT</p>
+        <h1>ผู้ช่วยดูแล GitHub</h1>
+        <p class="muted">ถามเกี่ยวกับโค้ด เชื่อมต่อ GitHub และเสนอการแก้ไขผ่าน Pull Request</p>
+      </div>
+      <span class="local-badge"><span class="dot"></span> ทำงานบนเครื่องนี้</span>
+    </header>
+
+    <section id="vault-lock" class="panel lock-panel">
+      <div class="panel-heading">
+        <div><p class="eyebrow">ENCRYPTED VAULT</p><h2>ปลดล็อกหรือตั้งค่าห้องเก็บคีย์</h2></div>
+      </div>
+      <p class="muted">คีย์จะถูกเข้ารหัสในเบราว์เซอร์ด้วยรหัสผ่านนี้ก่อนบันทึกลงเครื่อง ไม่ส่งรหัสผ่านห้องเก็บคีย์ไปที่เซิร์ฟเวอร์</p>
+      <label for="vault-passphrase">รหัสผ่านห้องเก็บคีย์ (อย่างน้อย 12 ตัวอักษร)</label>
+      <input id="vault-passphrase" type="password" autocomplete="current-password" minlength="12" placeholder="ตั้งรหัสผ่านยาวและไม่ซ้ำ">
+      <button id="unlock-button" class="button primary">ปลดล็อก / สร้างห้องเก็บคีย์</button>
+      <p id="vault-status" class="status" role="status">เริ่มต้นด้วยการตั้งรหัสผ่านห้องเก็บคีย์</p>
+      <p class="warning">ถ้าลืมรหัสผ่าน จะกู้คืนคีย์ที่เข้ารหัสไว้ไม่ได้ อย่าใช้เครื่องที่ผู้อื่นเข้าถึงโปรไฟล์เบราว์เซอร์ของคุณได้</p>
+    </section>
+
+    <div id="dashboard" class="dashboard hidden">
+      <section class="panel">
+        <div class="panel-heading">
+          <div><p class="eyebrow">CONNECTIONS</p><h2>คีย์และการเชื่อมต่อ</h2></div>
+          <button id="lock-button" class="button secondary">ล็อก</button>
+        </div>
+        <div class="grid two-col">
+          <div>
+            <label for="github-token">GitHub Fine-grained PAT</label>
+            <input id="github-token" type="password" autocomplete="off" placeholder="github_pat_…">
+            <small>กำหนดสิทธิ์เฉพาะรีโพที่ต้องใช้ เช่น Contents และ Pull requests</small>
+          </div>
+          <div>
+            <label for="model-base-url">Model API Base URL</label>
+            <input id="model-base-url" type="url" autocomplete="url" value="https://api.openai.com/v1" placeholder="https://api.example.com/v1">
+            <small>ปลายทางภายนอกต้องใช้ HTTPS</small>
+          </div>
+          <div>
+            <label for="model-name">ชื่อโมเดล</label>
+            <input id="model-name" type="text" autocomplete="off" placeholder="เช่น gpt-4.1-mini">
+          </div>
+          <div>
+            <label for="model-key">Model API Key</label>
+            <input id="model-key" type="password" autocomplete="off" placeholder="ใส่คีย์ผู้ให้บริการโมเดล">
+          </div>
+        </div>
+        <div class="actions">
+          <button id="save-settings" class="button primary">บันทึกคีย์แบบเข้ารหัส</button>
+          <button id="connect-github" class="button secondary">อนุมัติและเชื่อมต่อ GitHub</button>
+        </div>
+        <p id="connection-status" class="status" role="status"></p>
+        <p class="warning">แอปนี้เก็บเฉพาะ ciphertext ใน localStorage; คีย์จะถูกส่งไปยังเซิร์ฟเวอร์บนเครื่องเมื่อกดใช้งาน และส่งต่อไปยัง GitHub หรือผู้ให้บริการโมเดลตามการกระทำที่เลือกเท่านั้น</p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-heading"><div><p class="eyebrow">ASK</p><h2>ถามเกี่ยวกับไฟล์ในรีโพ</h2></div></div>
+        <div class="grid two-col">
+          <div><label for="repository">รีโพที่เชื่อมต่อ</label><select id="repository"><option value="">เชื่อมต่อ GitHub ก่อน</option></select></div>
+          <div><label for="file-path">พาธไฟล์</label><input id="file-path" type="text" placeholder="src/app.py"></div>
+        </div>
+        <label for="question">ต้องการให้ช่วยอะไร</label>
+        <textarea id="question" rows="3" placeholder="อธิบายงานที่ต้องการ เช่น ช่วยสรุปไฟล์นี้ หรือเสนอแนวทางแก้บั๊ก"></textarea>
+        <div class="actions"><button id="ask-button" class="button primary">ถามโมเดล</button></div>
+        <p class="muted">การถามจะส่งเฉพาะไฟล์ที่เลือกและคำถามไปยัง Model API ที่ตั้งค่าไว้ ไฟล์ต้องไม่เกิน 50,000 ตัวอักษร</p>
+        <div id="answer" class="answer hidden" aria-live="polite"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-heading"><div><p class="eyebrow">REVIEW BEFORE WRITE</p><h2>เสนอการแก้ไขผ่าน Pull Request</h2></div></div>
+        <p class="muted">วางเนื้อหาไฟล์ฉบับเต็มที่ต้องการเสนอ จากนั้นกดปุ่มและยืนยันอีกครั้ง แอปจะสร้าง branch และ PR เท่านั้น ไม่เขียนทับ default branch และไม่ merge ให้อัตโนมัติ</p>
+        <div class="grid two-col">
+          <div><label for="change-path">พาธไฟล์ปลายทาง</label><input id="change-path" type="text" placeholder="docs/overview.md"></div>
+          <div><label for="change-title">หัวข้อ Pull Request</label><input id="change-title" type="text" placeholder="Update project documentation"></div>
+        </div>
+        <label for="change-content">เนื้อหาไฟล์ใหม่</label>
+        <textarea id="change-content" rows="10" placeholder="วางเนื้อหาไฟล์ที่ต้องการเสนอ"></textarea>
+        <div class="actions"><button id="propose-button" class="button danger">ตรวจสอบและเปิด Pull Request</button></div>
+        <p id="proposal-status" class="status" role="status"></p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-heading"><div><p class="eyebrow">LOCAL HISTORY</p><h2>ประวัติการถาม</h2></div><button id="clear-history" class="button secondary">ล้างประวัติ</button></div>
+        <p class="muted">ประวัติถูกบันทึกในเบราว์เซอร์นี้ ไม่มี API key รวมอยู่ด้วย แต่คำถามและคำตอบอาจมีข้อมูลโค้ด</p>
+        <ol id="history-list" class="history-list"></ol>
+      </section>
+    </div>
+    <footer>เปิดผ่านเครื่องนี้เท่านั้น · คีย์ไม่ควรถูก commit หรือแชร์ · ตรวจสอบทุกคำตอบและ PR ก่อน merge</footer>
+  </main>
+</body>
+</html>

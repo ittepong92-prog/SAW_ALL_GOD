@@ -13,10 +13,18 @@ class ModelError(RuntimeError):
     pass
 
 
-def ask_model(question: str, file_path: str, file_content: str) -> str:
-    base_url = os.environ.get("SAW_MODEL_BASE_URL", "").rstrip("/")
-    api_key = os.environ.get("SAW_MODEL_API_KEY")
-    model = os.environ.get("SAW_MODEL_NAME")
+def ask_model(
+    question: str,
+    file_path: str,
+    file_content: str,
+    *,
+    base_url: str | None = None,
+    api_key: str | None = None,
+    model: str | None = None,
+) -> str:
+    base_url = (base_url or os.environ.get("SAW_MODEL_BASE_URL", "")).rstrip("/")
+    api_key = api_key or os.environ.get("SAW_MODEL_API_KEY")
+    model = model or os.environ.get("SAW_MODEL_NAME")
     if not base_url or not api_key or not model:
         raise ModelError("Set SAW_MODEL_BASE_URL, SAW_MODEL_API_KEY, and SAW_MODEL_NAME")
     parsed = urlparse(base_url)
