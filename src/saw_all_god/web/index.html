@@ -43,6 +43,23 @@
 
     <div id="dashboard" class="dashboard hidden">
       <section class="panel">
+        <div class="panel-heading">
+          <div><p class="eyebrow">GOD CHAT</p><h2>สั่งงาน GOD</h2></div>
+          <div class="actions">
+            <button id="remote-logout" class="button secondary hidden">ออกจากระบบระยะไกล</button>
+            <button id="lock-button" class="button secondary">ล็อก</button>
+          </div>
+        </div>
+        <p class="muted">ค้นหาไฟล์ใน SAW_ALL_GOD อัตโนมัติ · อ่านอย่างเดียว · ไม่เรียก Model API</p>
+        <div id="chat-log" class="answer" aria-live="polite"></div>
+        <label for="chat-message">ข้อความถึง GOD</label>
+        <textarea id="chat-message" rows="4" maxlength="4000" placeholder="เช่น ตรวจโครงสร้างโครงการ หรือค้นหาไฟล์เกี่ยวกับโมเดล"></textarea>
+        <button id="chat-send" class="button primary" type="button">ส่ง · อ่านอย่างเดียว</button>
+        <p id="chat-status" class="status" role="status"></p>
+      </section>
+      <details id="advanced-controls" class="panel">
+        <summary>ตั้งค่าและเครื่องมือขั้นสูง</summary>
+      <section class="panel">
         <h2>GOD AWAKENING</h2>
         <p>Read-only repository audit. No Model API calls.</p>
         <button id="god-audit" class="button primary" type="button">GOD Audit</button>
@@ -51,10 +68,7 @@
       <section class="panel">
         <div class="panel-heading">
           <div><p class="eyebrow">CONNECTIONS</p><h2>คีย์และการเชื่อมต่อ</h2></div>
-          <div class="actions">
-            <button id="remote-logout" class="button secondary hidden">ออกจากระบบระยะไกล</button>
-            <button id="lock-button" class="button secondary">ล็อก</button>
-          </div>
+
         </div>
         <div class="grid two-col">
           <div>
@@ -115,6 +129,7 @@
         <p class="muted">ประวัติคำถามและคำตอบถูกเก็บเข้ารหัสในห้องเก็บคีย์เดียวกัน</p>
         <ol id="history-list" class="history-list"></ol>
       </section>
+      </details>
     </div>
     <footer id="scope-note">เปิดผ่านเครื่องนี้เท่านั้น · คีย์ไม่ควรถูก commit หรือแชร์ · ตรวจสอบทุกคำตอบและ PR ก่อน merge</footer>
   </main>

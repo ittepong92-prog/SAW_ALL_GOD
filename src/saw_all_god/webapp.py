@@ -15,6 +15,7 @@ from .model import ModelError, ask_model
 from .paths import validate_repo_path
 from .awakening import audit, CHECKS
 from .mission import MissionStore, REPOSITORY
+from .chat import discover, validate_message
 
 
 MAX_REQUEST_BYTES = 300_000
@@ -148,6 +149,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                 result = self._list_repositories(payload)
             elif route == "/api/ask":
                 result = self._ask(payload)
+            elif route == "/api/chat":
+                result = self._chat(payload)
             elif route == "/api/mission/audit":
                 result = self._audit(payload)
             elif route == "/api/propose":
@@ -198,6 +201,23 @@ class AgentHandler(BaseHTTPRequestHandler):
             model=required_text(payload, "model_name", 300),
         )
         return {"answer": answer}
+
+    def _chat(self, payload: dict) -> dict:
+        if payload.get("approved") is not True:
+            raise ValueError("Explicit read-only chat approval required")
+        if set(payload) - {"approved", "message", "github_token"}:
+            raise ValueError("Chat accepts only a message and existing GitHub authorization")
+        message = required_text(payload, "message", 4000)
+        validate_message(message)
+        path = getattr(self.server, "mission_state_path", Path.home() / ".god-private" / "mission.sqlite")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            with MissionStore(path) as store:
+                if store.is_stopped():
+                    return {"state": "blocked", "answer": "Owner stopped missions", "files": [], "model_calls": 0}
+                return discover(self._client(payload), message)
+        except (sqlite3.Error, OSError):
+            raise ValueError("Mission state unavailable; chat stopped") from None
 
     def _audit(self, payload: dict) -> dict:
         if payload.get("approved") is not True:

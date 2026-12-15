@@ -84,6 +84,7 @@ async function unlockVault() {
   byId("vault-lock").classList.add("hidden");
   byId("dashboard").classList.remove("hidden");
   fillForm();
+  byId("advanced-controls").open = !settings.githubToken;
   renderHistory();
   setStatus("connection-status", "ปลดล็อกแล้ว · คีย์จะบันทึกเมื่อกดปุ่มบันทึกหรือเริ่มใช้งาน");
 }
@@ -212,6 +213,9 @@ byId("save-settings").addEventListener("click", async () => {
 });
 
 function clearVaultView() {
+  byId("chat-log").replaceChildren();
+  byId("chat-status").textContent = "";
+  byId("advanced-controls").open = false;
   byId("god-audit-result").textContent = "";
   vaultCryptoKey = null;
   vaultSalt = null;
@@ -371,6 +375,43 @@ byId("god-audit").addEventListener("click", async (event) => {
       "Model API cost: $0. File integrity only; not provider or runtime verification."].join("\n");
   } catch (error) {
     if (vaultCryptoKey === key) output.textContent = error.message;
+  } finally {
+    setBusy(button, false);
+  }
+});
+
+// The send action authorizes one scoped, read-only request. No provider call.
+byId("chat-send").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  if (!vaultCryptoKey) return;
+  const key = vaultCryptoKey;
+  const message = byId("chat-message").value.trim();
+  if (!message) return;
+  const config = currentSettings();
+  if (!config.githubToken) {
+    byId("advanced-controls").open = true;
+    setStatus("chat-status", "GitHub token required in settings.", true);
+    return;
+  }
+  setBusy(button, true);
+  setStatus("chat-status", "Searching GOD...");
+  try {
+    await persistVault();
+    if (vaultCryptoKey !== key) return;
+    const result = await api("/api/chat", {
+      approved: true, message, github_token: config.githubToken
+    });
+    if (vaultCryptoKey !== key) return;
+    const entry = document.createElement("div");
+    entry.textContent = "WARIS: " + message + "\nGOD: " +
+      (result.repository || "") + " " + (result.commit || "") + "\n" + result.answer;
+    const log = byId("chat-log");
+    log.append(entry);
+    while (log.children.length > 20) log.firstElementChild.remove();
+    byId("chat-message").value = "";
+    setStatus("chat-status", result.state + " | Model API calls: 0");
+  } catch (error) {
+    if (vaultCryptoKey === key) setStatus("chat-status", error.message, true);
   } finally {
     setBusy(button, false);
   }
