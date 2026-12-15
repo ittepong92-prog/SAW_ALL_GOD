@@ -11,7 +11,10 @@ from .paths import validate_repo_path
 
 def parse_repository(value: str) -> tuple[str, str]:
     parts = value.split("/", 1)
-    if len(parts) != 2 or not all(parts):
+    if len(parts) != 2 or not all(
+        re.fullmatch(r"[A-Za-z0-9_.-]+", part) and part not in {".", ".."}
+        for part in parts
+    ):
         raise argparse.ArgumentTypeError("Repository must be written as OWNER/REPO")
     return parts[0], parts[1]
 
