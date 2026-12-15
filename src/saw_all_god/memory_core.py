@@ -35,6 +35,8 @@ class SQLiteMemoryCore:
                             (scope, key, content, source))
 
     def read(self, scope: str, key: str) -> MemoryRecord | None:
+        if not all(_literal(value) for value in (scope, key)):
+            raise ValueError('Invalid memory lookup')
         row = self.db.execute(
             'SELECT content,source,version FROM memory WHERE scope=? AND key=?',
             (scope, key),
