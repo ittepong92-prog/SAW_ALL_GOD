@@ -212,6 +212,7 @@ byId("save-settings").addEventListener("click", async () => {
 });
 
 function clearVaultView() {
+  byId("god-audit-result").textContent = "";
   vaultCryptoKey = null;
   vaultSalt = null;
   settings = null;
@@ -351,3 +352,26 @@ byId("clear-history").addEventListener("click", async () => {
 });
 
 initializeAccess();
+
+byId("god-audit").addEventListener("click", async (event) => {
+  if (!vaultCryptoKey) return;
+  const key = vaultCryptoKey;
+  const config = currentSettings();
+  const output = byId("god-audit-result");
+  if (!config.githubToken) { output.textContent = "GitHub token required."; return; }
+  if (!confirm("Read-only audit of SAW_ALL_GOD main? No Model API calls.")) return;
+  const button = event.currentTarget;
+  setBusy(button, true);
+  output.textContent = "Auditing...";
+  try {
+    const result = await api("/api/mission/audit", {approved: true, goal: "all", github_token: config.githubToken});
+    if (vaultCryptoKey !== key) return;
+    output.textContent = ["GOD audit: " + result.state, result.commit || result.reason || "",
+      ...Object.entries(result.checks || {}).map(([name, item]) => name + ": " + item.state + " - " + item.path),
+      "Model API cost: $0. File integrity only; not provider or runtime verification."].join("\n");
+  } catch (error) {
+    if (vaultCryptoKey === key) output.textContent = error.message;
+  } finally {
+    setBusy(button, false);
+  }
+});
