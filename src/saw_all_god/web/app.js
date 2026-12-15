@@ -5,6 +5,7 @@ const decoder = new TextDecoder();
 let vaultCryptoKey = null;
 let vaultSalt = null;
 let settings = null;
+let vaultRevision = null;
 
 const byId = (id) => document.getElementById(id);
 const setStatus = (id, message, isError = false) => {
@@ -33,10 +34,17 @@ async function deriveKey(passphrase, salt) {
   );
 }
 
-async function persistVault() {
+async function encryptedSnapshot(key, salt, data) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, vaultCryptoKey, encoder.encode(JSON.stringify(settings)));
-  localStorage.setItem(VAULT_KEY, JSON.stringify({ version: 1, salt: toBase64(vaultSalt), iv: toBase64(iv), ciphertext: toBase64(ciphertext) }));
+  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, encoder.encode(JSON.stringify(data)));
+  return JSON.stringify({version:1,salt:toBase64(salt),iv:toBase64(iv),ciphertext:toBase64(ciphertext)});
+}
+async function persistVault() {
+  const key=vaultCryptoKey, expected=vaultRevision;
+  if (!key || !settings || !vaultSalt) throw new Error("Unlock the vault first.");
+  const next=await encryptedSnapshot(key,vaultSalt,settings);
+  await GodVault.writeSnapshot(localStorage,navigator.locks,expected,next,()=>vaultCryptoKey===key);
+  if (vaultCryptoKey===key) vaultRevision=next;
 }
 
 function settingsFromForm() {
@@ -56,37 +64,49 @@ function fillForm() {
   byId("model-key").value = settings.modelKey || "";
 }
 
-async function unlockVault() {
-  if (!window.crypto?.subtle) throw new Error("เบราว์เซอร์นี้ไม่รองรับ Web Crypto; เปิดผ่าน localhost และใช้เบราว์เซอร์รุ่นใหม่");
+async function unlockVault(importFile = null) {
+  if (!window.crypto?.subtle) throw new Error("Web Crypto unavailable; use a current browser on localhost or private HTTPS.");
   const passphrase = byId("vault-passphrase").value;
-  if (passphrase.length < 12) throw new Error("รหัสผ่านห้องเก็บคีย์ต้องมีอย่างน้อย 12 ตัวอักษร");
-  const saved = localStorage.getItem(VAULT_KEY);
-  if (saved) {
-    const record = JSON.parse(saved);
-    if (record.version !== 1) throw new Error("รูปแบบห้องเก็บคีย์นี้ไม่รองรับ");
-    vaultSalt = fromBase64(record.salt);
-    vaultCryptoKey = await deriveKey(passphrase, vaultSalt);
-    const plaintext = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: fromBase64(record.iv) },
-      vaultCryptoKey,
-      fromBase64(record.ciphertext),
-    );
-    settings = JSON.parse(decoder.decode(plaintext));
-    if (!settings || typeof settings !== "object" || Array.isArray(settings)) throw new Error("ข้อมูลห้องเก็บคีย์ไม่ถูกต้อง");
-    if (!Array.isArray(settings.history)) settings.history = [];
+  if (passphrase.length < 12) throw new Error("Use a vault passphrase of at least 12 characters.");
+  const existing = localStorage.getItem(VAULT_KEY);
+  if (importFile && (existing !== null || importFile.size > 4000000))
+    throw new Error("Restore requires an empty browser vault and a backup below 4 MB. Existing data was not changed.");
+  const saved = importFile ? await importFile.text() : existing;
+  let key, salt, data, revision;
+  if (saved !== null) {
+    const record=GodVault.parseSnapshot(saved);
+    salt=fromBase64(record.salt);
+    key=await deriveKey(passphrase,salt);
+    const plaintext=await crypto.subtle.decrypt({name:"AES-GCM",iv:fromBase64(record.iv)},key,fromBase64(record.ciphertext));
+    data=JSON.parse(decoder.decode(plaintext));
+    if (!data || typeof data!=="object" || Array.isArray(data)) throw new Error("Invalid vault data.");
+    for (const field of ["githubToken","modelBaseUrl","modelName","modelKey"]) {
+      if (data[field] !== undefined && typeof data[field] !== "string") throw new Error("Invalid vault settings.");
+    }
+    if (!Array.isArray(data.history)) data.history=[];
+    revision=saved;
+    if (importFile) await GodVault.writeSnapshot(localStorage,navigator.locks,null,saved);
+    else if (localStorage.getItem(VAULT_KEY)!==saved) throw new Error("Vault changed; unlock again.");
   } else {
-    vaultSalt = crypto.getRandomValues(new Uint8Array(16));
-    vaultCryptoKey = await deriveKey(passphrase, vaultSalt);
-    settings = { githubToken: "", modelBaseUrl: "https://api.openai.com/v1", modelName: "", modelKey: "", history: [] };
-    await persistVault();
+    salt=crypto.getRandomValues(new Uint8Array(16));
+    key=await deriveKey(passphrase,salt);
+    data={githubToken:"",modelBaseUrl:"https://api.openai.com/v1",modelName:"",modelKey:"",history:[]};
+    revision=await encryptedSnapshot(key,salt,data);
+    await GodVault.writeSnapshot(localStorage,navigator.locks,null,revision);
   }
-  byId("vault-passphrase").value = "";
+  vaultCryptoKey=key;
+  vaultSalt=salt;
+  settings=data;
+  vaultRevision=revision;
+  byId("vault-passphrase").value="";
+  byId("vault-restore-file").value="";
   byId("vault-lock").classList.add("hidden");
   byId("dashboard").classList.remove("hidden");
   fillForm();
-  byId("advanced-controls").open = !settings.githubToken;
+  byId("advanced-controls").open=!settings.modelKey;
+  byId("remember-chat").checked=false;
   renderHistory();
-  setStatus("connection-status", "ปลดล็อกแล้ว · คีย์จะบันทึกเมื่อกดปุ่มบันทึกหรือเริ่มใช้งาน");
+  setStatus("connection-status","Vault unlocked. GitHub PAT is optional for public reads.");
 }
 
 async function saveSettings() {
@@ -195,13 +215,36 @@ byId("remote-unlock").addEventListener("click", async () => {
   }
 });
 
-byId("unlock-button").addEventListener("click", async () => {
+async function unlockAction(importFile=null) {
+  const buttons=[byId("unlock-button"),byId("vault-restore")];
+  if (buttons.some(b=>b.disabled)) return;
+  buttons.forEach(b=>b.disabled=true);
   try {
-    setStatus("vault-status", "กำลังปลดล็อก…");
-    await unlockVault();
-  } catch (error) {
-    setStatus("vault-status", error.name === "OperationError" ? "รหัสผ่านไม่ถูกต้อง หรือข้อมูลห้องเก็บคีย์เสียหาย" : error.message, true);
-  }
+    setStatus("vault-status","Unlocking...");
+    await unlockVault(importFile);
+  } catch(error) {
+    setStatus("vault-status",error.name==="OperationError" ? "Incorrect passphrase or damaged backup." : error.message,true);
+  } finally {buttons.forEach(b=>b.disabled=false);}
+}
+byId("unlock-button").addEventListener("click",()=>unlockAction());
+byId("vault-restore").addEventListener("click",()=>{
+  const file=byId("vault-restore-file").files[0];
+  if (!file) {setStatus("vault-status","Choose an encrypted GOD backup.",true);return;}
+  if (confirm("Restore this encrypted backup into an empty vault?")) unlockAction(file);
+});
+byId("vault-export").addEventListener("click",()=>{
+  if (!vaultCryptoKey) return;
+  try {
+    const saved=localStorage.getItem(VAULT_KEY);
+    if (saved!==vaultRevision) throw new Error("Vault changed; unlock latest version first.");
+    GodVault.parseSnapshot(saved);
+    const url=URL.createObjectURL(new Blob([saved],{type:"application/json"}));
+    const a=document.createElement("a");
+    a.href=url;a.download="god-vault-encrypted.json";
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    setStatus("connection-status","Encrypted backup of last saved settings exported.");
+  } catch(error) {setStatus("connection-status",error.message,true);}
 });
 
 byId("save-settings").addEventListener("click", async () => {
@@ -218,8 +261,10 @@ function clearVaultView() {
   byId("chat-status").textContent = "";
   byId("advanced-controls").open = false;
   byId("god-audit-result").textContent = "";
+  byId("owner-overview-result").textContent = "";
   vaultCryptoKey = null;
   vaultSalt = null;
+  vaultRevision = null;
   settings = null;
   for (const element of byId("dashboard").querySelectorAll("input, textarea")) element.value = "";
   byId("repository").replaceChildren();
@@ -363,7 +408,6 @@ byId("god-audit").addEventListener("click", async (event) => {
   const key = vaultCryptoKey;
   const config = currentSettings();
   const output = byId("god-audit-result");
-  if (!config.githubToken) { output.textContent = "GitHub token required."; return; }
   if (!confirm("Read-only audit of SAW_ALL_GOD main? No Model API calls.")) return;
   const button = event.currentTarget;
   setBusy(button, true);
@@ -389,11 +433,6 @@ byId("chat-send").addEventListener("click", async (event) => {
   const message = byId("chat-message").value.trim();
   if (!message) return;
   const config = currentSettings();
-  if (!config.githubToken) {
-    byId("advanced-controls").open = true;
-    setStatus("chat-status", "GitHub token required in settings.", true);
-    return;
-  }
   chatBusy(true);
   setStatus("chat-status", "Searching GOD...");
   try {
@@ -436,9 +475,9 @@ async function sendModelChat(mode) {
   const message = byId("chat-message").value.trim();
   if (!message) return;
   const config = currentSettings();
-  if (!config.githubToken || !config.modelKey) {
+  if (!config.modelKey) {
     byId("advanced-controls").open = true;
-    setStatus("chat-status","Existing GitHub PAT and OpenAI API key required.",true);
+    setStatus("chat-status","OpenAI API key required. GitHub PAT is optional for public reads.",true);
     return;
   }
   if (!confirm("Send message and GOD source to OpenAI GPT-5.4 mini? Reserve $0.10 from the $2 ledger. Do not include secrets.")) return;
@@ -468,6 +507,10 @@ async function sendModelChat(mode) {
       byId("chat-proposal").classList.remove("hidden");
     }
     byId("chat-message").value = "";
+    if (mode==="ask" && result.state==="succeeded" && result.model_calls===1 && byId("remember-chat").checked) {
+      await rememberHistory(message,result.answer);
+      if (vaultCryptoKey!==key) return;
+    }
     const remaining = typeof result.remaining_microusd === "number" ?
       " | remaining reserved budget: $" + (result.remaining_microusd / 1000000).toFixed(2) : "";
     setStatus("chat-status",result.state + (result.reason ? " | " + result.reason : "") + remaining);
@@ -482,6 +525,11 @@ byId("chat-discard").addEventListener("click", discardChatProposal);
 byId("chat-publish").addEventListener("click", async () => {
   if (!vaultCryptoKey || modelChatBusy || !pendingChatProposal) return;
   const key = vaultCryptoKey, proposal = pendingChatProposal;
+  if (!currentSettings().githubToken) {
+    byId("advanced-controls").open=true;
+    setStatus("chat-status","A GitHub PAT with scoped Contents and Pull requests permissions is required for PR submission.",true);
+    return;
+  }
   if (!confirm("Open PR for " + proposal.path + "? No automatic merge.")) return;
   chatBusy(true);
   try {
@@ -492,4 +540,25 @@ byId("chat-publish").addEventListener("click", async () => {
   } catch(error) {
     if (vaultCryptoKey === key) setStatus("chat-status",error.message,true);
   } finally { chatBusy(false); }
+});
+
+byId("owner-overview").addEventListener("click",async(event)=>{
+  if (!vaultCryptoKey) return;
+  const key=vaultCryptoKey, button=event.currentTarget;
+  setBusy(button,true);
+  try {
+    const result=await api("/api/owner/overview",{approved:true});
+    if (vaultCryptoKey!==key) return;
+    const receipts=result.receipts||{}, ledger=receipts.ledger, device=receipts.device;
+    byId("owner-overview-result").textContent=[
+      "GOD: "+result.state,
+      result.owner_stopped?"Owner stop is active.":"",
+      ledger?"Remaining reserved budget: $"+(ledger.remaining_microusd/1000000).toFixed(2):"",
+      ledger?"Steps: "+ledger.succeeded+" succeeded / "+ledger.failed+" failed / "+ledger.blocked+" blocked / "+ledger.running+" active":"",
+      device?"Host: "+device.platform+" | Python "+device.python+" | Screen not requested":"",
+      "Model API calls: 0. Status evidence only."
+    ].filter(Boolean).join("\n");
+  } catch(error) {
+    if (vaultCryptoKey===key) byId("owner-overview-result").textContent=error.message;
+  } finally {setBusy(button,false);}
 });
