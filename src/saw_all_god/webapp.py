@@ -10,8 +10,11 @@ from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
 from .github_api import GitHubClient, GitHubError
-from .model import ModelError, ask_model
+from .model import ModelError, ask_model, chat_model
 from .paths import validate_repo_path
+from .drive_memory import DriveMemory, DriveError
+from .awakening import audit, CHECKS
+from .mission import MissionStore, REPOSITORY
 
 
 MAX_REQUEST_BYTES = 300_000
@@ -108,7 +111,9 @@ class AgentHandler(BaseHTTPRequestHandler):
             return
         static_files = {
             "/": ("index.html", "text/html; charset=utf-8"),
+            "/chat": ("index.html", "text/html; charset=utf-8"),
             "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+            "/memory.js": ("memory.js", "text/javascript; charset=utf-8"),
             "/styles.css": ("styles.css", "text/css; charset=utf-8"),
         }
         if route not in static_files:
@@ -145,6 +150,12 @@ class AgentHandler(BaseHTTPRequestHandler):
                 result = self._list_repositories(payload)
             elif route == "/api/ask":
                 result = self._ask(payload)
+            elif route == "/api/chat":
+                result = self._chat(payload)
+            elif route in {"/api/drive/status", "/api/drive/search", "/api/drive/remember"}:
+                result = self._drive(route, payload)
+            elif route == "/api/mission/audit":
+                result = self._audit(payload)
             elif route == "/api/propose":
                 result = self._propose(payload)
             else:
@@ -153,7 +164,7 @@ class AgentHandler(BaseHTTPRequestHandler):
         except (ValueError, KeyError, json.JSONDecodeError) as exc:
             _response_json(self, 400, {"error": str(exc)})
             return
-        except (GitHubError, ModelError) as exc:
+        except (GitHubError, ModelError, DriveError) as exc:
             _response_json(self, 502, {"error": str(exc)})
             return
         _response_json(self, 200, result)
@@ -193,6 +204,49 @@ class AgentHandler(BaseHTTPRequestHandler):
             model=required_text(payload, "model_name", 300),
         )
         return {"answer": answer}
+
+    def _chat(self, payload: dict) -> dict:
+        if "memory_notes" in payload and payload.get("memory_approved") is not True:
+            raise ValueError("Memory context requires explicit approval")
+        if "memory_notes" in payload and not isinstance(payload["memory_notes"], list):
+            raise ValueError("Invalid memory notes")
+        answer = chat_model(
+            payload.get("messages"),
+            memory_notes=payload.get("memory_notes"),
+            base_url=required_text(payload, "model_base_url", 2_000),
+            api_key=required_text(payload, "model_api_key", 10_000),
+            model=required_text(payload, "model_name", 300),
+        )
+        return {"answer": answer}
+
+    def _drive(self, route: str, payload: dict) -> dict:
+        if payload.get("approved") is not True:
+            raise ValueError("Explicit approval is required for Drive memory access")
+        store = DriveMemory.from_env()
+        if route == "/api/drive/status":
+            return store.status()
+        if route == "/api/drive/remember":
+            return store.remember(required_text(payload, "note", 2000),
+                                  required_text(payload, "category", 30))
+        question = required_text(payload, "question", 10000)
+        notes = store.recall(question)
+        if payload.get("include_documents") is True:
+            notes = store._bounded(notes + store.recall_documents(question))
+        return {"notes": notes}
+
+    def _audit(self, payload: dict) -> dict:
+        if payload.get("approved") is not True:
+            raise ValueError("Explicit approval is required for repository audit")
+        goal = required_text(payload, "goal", 20)
+        if goal not in CHECKS and goal != "all":
+            raise ValueError("Unsupported audit goal")
+        client = self._client(payload)
+        owner, repo = REPOSITORY.split("/")
+        ref = client.request("GET", f"{client.repo_path(owner, repo)}/git/ref/heads/main")["object"]["sha"]
+        path = Path.home() / ".god-private" / "mission.sqlite"
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with MissionStore(path) as store:
+            return audit(store, client, uuid4().hex, ref, goal)
 
     def _propose(self, payload: dict) -> dict:
         if payload.get("approved") is not True:
