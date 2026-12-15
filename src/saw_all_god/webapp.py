@@ -10,7 +10,7 @@ from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
 from .github_api import GitHubClient, GitHubError
-from .model import ModelError, ask_model
+from .model import ModelError, ask_model, chat_model
 from .paths import validate_repo_path
 
 
@@ -108,6 +108,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             return
         static_files = {
             "/": ("index.html", "text/html; charset=utf-8"),
+            "/chat": ("index.html", "text/html; charset=utf-8"),
             "/app.js": ("app.js", "text/javascript; charset=utf-8"),
             "/styles.css": ("styles.css", "text/css; charset=utf-8"),
         }
@@ -145,6 +146,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                 result = self._list_repositories(payload)
             elif route == "/api/ask":
                 result = self._ask(payload)
+            elif route == "/api/chat":
+                result = self._chat(payload)
             elif route == "/api/propose":
                 result = self._propose(payload)
             else:
@@ -188,6 +191,15 @@ class AgentHandler(BaseHTTPRequestHandler):
             question,
             path,
             content,
+            base_url=required_text(payload, "model_base_url", 2_000),
+            api_key=required_text(payload, "model_api_key", 10_000),
+            model=required_text(payload, "model_name", 300),
+        )
+        return {"answer": answer}
+
+    def _chat(self, payload: dict) -> dict:
+        answer = chat_model(
+            payload.get("messages"),
             base_url=required_text(payload, "model_base_url", 2_000),
             api_key=required_text(payload, "model_api_key", 10_000),
             model=required_text(payload, "model_name", 300),

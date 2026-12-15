@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>SAW_ALL_GOD · Local Copilot</title>
+  <title>GOD</title>
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
 </head>
@@ -12,9 +12,7 @@
   <main class="shell">
     <header class="topbar">
       <div>
-        <p class="eyebrow">SAW_ALL_GOD · LOCAL AGENT</p>
-        <h1>ผู้ช่วยดูแล GitHub</h1>
-        <p class="muted">ถามเกี่ยวกับโค้ด เชื่อมต่อ GitHub และเสนอการแก้ไขผ่าน Pull Request</p>
+        <h1>GOD</h1>
       </div>
       <span class="local-badge"><span class="dot"></span><span id="access-label">ทำงานบนเครื่องนี้</span></span>
     </header>
@@ -42,12 +40,32 @@
     </section>
 
     <div id="dashboard" class="dashboard hidden">
+      <section class="chat" aria-label="GOD Chat">
+        <div class="chat-toolbar">
+          <button id="model-picker" class="button secondary" type="button">เลือกโมเดล</button>
+          <div class="chat-actions">
+            <button id="new-chat" class="button secondary" type="button">แชทใหม่</button>
+            <button id="lock-button" class="button secondary" type="button">ล็อก</button>
+          </div>
+        </div>
+        <div id="chat-thread" class="chat-thread" role="log" aria-live="polite">
+          <p class="chat-empty">วันนี้ให้ GOD ช่วยอะไร?</p>
+        </div>
+        <form id="chat-form" class="composer">
+          <label class="sr-only" for="chat-input">ข้อความถึง GOD</label>
+          <textarea id="chat-input" rows="2" maxlength="10000" placeholder="คุยกับ GOD…" required></textarea>
+          <button id="chat-send" class="button primary" type="submit">ส่ง</button>
+        </form>
+        <p id="chat-status" class="status" role="status"></p>
+        <p id="chat-disclosure" class="chat-note">ข้อความและบริบทล่าสุดจะส่งไปยัง Model API ที่เลือก · อาจมีค่าใช้จ่าย · แชทนี้ไม่บันทึกถาวร</p>
+      </section>
+      <details id="tools-menu" class="tools-menu">
+        <summary>เครื่องมือและการตั้งค่า</summary>
       <section class="panel">
         <div class="panel-heading">
           <div><p class="eyebrow">CONNECTIONS</p><h2>คีย์และการเชื่อมต่อ</h2></div>
           <div class="actions">
             <button id="remote-logout" class="button secondary hidden">ออกจากระบบระยะไกล</button>
-            <button id="lock-button" class="button secondary">ล็อก</button>
           </div>
         </div>
         <div class="grid two-col">
@@ -63,7 +81,7 @@
           </div>
           <div>
             <label for="model-name">ชื่อโมเดล</label>
-            <input id="model-name" type="text" autocomplete="off" placeholder="เช่น gpt-4.1-mini">
+            <input id="model-name" type="text" autocomplete="off" placeholder="กรอก Model ID ที่ใช้ได้">
           </div>
           <div>
             <label for="model-key">Model API Key</label>
@@ -79,7 +97,7 @@
       </section>
 
       <section class="panel">
-        <div class="panel-heading"><div><p class="eyebrow">ASK</p><h2>ถามเกี่ยวกับไฟล์ในรีโพ</h2></div></div>
+        <div class="panel-heading"><div><p class="eyebrow">ASK</p><h2>ผู้ช่วยดูแล GitHub · ถามเกี่ยวกับไฟล์</h2></div></div>
         <div class="grid two-col">
           <div><label for="repository">รีโพที่เชื่อมต่อ</label><select id="repository"><option value="">เชื่อมต่อ GitHub ก่อน</option></select></div>
           <div><label for="file-path">พาธไฟล์</label><input id="file-path" type="text" placeholder="src/app.py"></div>
@@ -109,6 +127,7 @@
         <p class="muted">ประวัติคำถามและคำตอบถูกเก็บเข้ารหัสในห้องเก็บคีย์เดียวกัน</p>
         <ol id="history-list" class="history-list"></ol>
       </section>
+      </details>
     </div>
     <footer id="scope-note">เปิดผ่านเครื่องนี้เท่านั้น · คีย์ไม่ควรถูก commit หรือแชร์ · ตรวจสอบทุกคำตอบและ PR ก่อน merge</footer>
   </main>

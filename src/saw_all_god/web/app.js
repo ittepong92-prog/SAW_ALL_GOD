@@ -5,6 +5,9 @@ const decoder = new TextDecoder();
 let vaultCryptoKey = null;
 let vaultSalt = null;
 let settings = null;
+let chatMessages = [];
+let chatEpoch = 0;
+let chatEndpoint = "";
 
 const byId = (id) => document.getElementById(id);
 const setStatus = (id, message, isError = false) => {
@@ -84,6 +87,8 @@ async function unlockVault() {
   byId("vault-lock").classList.add("hidden");
   byId("dashboard").classList.remove("hidden");
   fillForm();
+  resetChat();
+  updateChatModel();
   renderHistory();
   setStatus("connection-status", "ปลดล็อกแล้ว · คีย์จะบันทึกเมื่อกดปุ่มบันทึกหรือเริ่มใช้งาน");
 }
@@ -215,6 +220,8 @@ function clearVaultView() {
   vaultCryptoKey = null;
   vaultSalt = null;
   settings = null;
+  resetChat();
+  byId("tools-menu").open = false;
   for (const element of byId("dashboard").querySelectorAll("input, textarea")) element.value = "";
   byId("repository").replaceChildren();
   byId("answer").textContent = "";
@@ -347,6 +354,119 @@ byId("clear-history").addEventListener("click", async () => {
     setStatus("connection-status", "ล้างประวัติแล้ว");
   } catch (error) {
     setStatus("connection-status", error.message, true);
+  }
+});
+
+function updateChatModel() {
+  const model = byId("model-name").value.trim();
+  let destination = "";
+  try { destination = new URL(byId("model-base-url").value.trim()).host; } catch {}
+  byId("model-picker").textContent = model || "เลือกโมเดล";
+  byId("chat-disclosure").textContent =
+    "ส่งข้อความและบริบทล่าสุดสูงสุด 10 รอบ (50,000 ตัวอักษร) ไปยัง " +
+    (destination || "Model API ที่เลือก") + " · อาจมีค่าใช้จ่าย · แชทนี้ไม่บันทึกถาวร";
+}
+
+function renderChat(pending = "") {
+  const thread = byId("chat-thread");
+  thread.replaceChildren();
+  if (!chatMessages.length && !pending) {
+    const empty = document.createElement("p");
+    empty.className = "chat-empty";
+    empty.textContent = "วันนี้ให้ GOD ช่วยอะไร?";
+    thread.append(empty);
+    return;
+  }
+  const visible = pending ? [...chatMessages, {role: "user", content: pending}] : chatMessages;
+  for (const message of visible) {
+    const row = document.createElement("article");
+    row.className = "chat-message " + (message.role === "user" ? "from-user" : "from-god");
+    const name = document.createElement("strong");
+    name.textContent = message.role === "user" ? "คุณ" : "GOD";
+    const body = document.createElement("div");
+    body.textContent = message.content;
+    row.append(name, body);
+    thread.append(row);
+  }
+  thread.scrollTop = thread.scrollHeight;
+}
+
+function resetChat() {
+  chatEpoch += 1;
+  chatMessages = [];
+  chatEndpoint = "";
+  byId("chat-input").value = "";
+  byId("chat-input").disabled = false;
+  byId("chat-send").disabled = false;
+  setStatus("chat-status", "");
+  renderChat();
+}
+
+function recentChat(question) {
+  const recent = chatMessages.slice(-20);
+  const chars = (value) => Array.from(value).length;
+  let size = recent.reduce((total, message) => total + chars(message.content), chars(question));
+  while (recent.length && size > 50000) {
+    size -= chars(recent.shift().content) + chars(recent.shift().content);
+  }
+  return [...recent, {role: "user", content: question}];
+}
+
+byId("model-picker").addEventListener("click", () => {
+  byId("tools-menu").open = true;
+  byId("model-name").focus();
+});
+byId("model-name").addEventListener("input", updateChatModel);
+byId("model-base-url").addEventListener("input", updateChatModel);
+byId("new-chat").addEventListener("click", () => {
+  if ((chatMessages.length || byId("chat-input").value) &&
+      !window.confirm("เริ่มแชทใหม่และล้างบทสนทนาในหน้านี้หรือไม่?")) return;
+  resetChat();
+  byId("chat-input").focus();
+});
+
+byId("chat-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!vaultCryptoKey || byId("chat-send").disabled) return;
+  const question = byId("chat-input").value.trim();
+  if (!question) return;
+  const config = currentSettings();
+  if (!config.modelBaseUrl || !config.modelName || !config.modelKey) {
+    byId("tools-menu").open = true;
+    setStatus("chat-status", "ตั้งค่า Model API และบันทึกคีย์ก่อน", true);
+    return;
+  }
+  if (chatMessages.length && chatEndpoint !== config.modelBaseUrl &&
+      !window.confirm("ปลายทางโมเดลเปลี่ยนไป ต้องการส่งบริบทแชทเดิมไปยังปลายทางใหม่หรือไม่?")) return;
+  const epoch = chatEpoch;
+  const messages = recentChat(question);
+  byId("chat-input").disabled = true;
+  byId("chat-send").disabled = true;
+  renderChat(question);
+  setStatus("chat-status", "กำลังตอบ…");
+  try {
+    const result = await api("/api/chat", {
+      messages,
+      model_base_url: config.modelBaseUrl,
+      model_name: config.modelName,
+      model_api_key: config.modelKey,
+    });
+    if (epoch !== chatEpoch || !vaultCryptoKey) return;
+    chatEndpoint = config.modelBaseUrl;
+    chatMessages.push({role: "user", content: question}, {role: "assistant", content: result.answer});
+    byId("chat-input").value = "";
+    setStatus("chat-status", "");
+    renderChat();
+  } catch (error) {
+    if (epoch !== chatEpoch || !vaultCryptoKey) return;
+    renderChat();
+    setStatus("chat-status", error.message, true);
+  } finally {
+    if (epoch === chatEpoch && vaultCryptoKey) {
+      byId("chat-input").disabled = false;
+      byId("chat-send").disabled = false;
+      byId("chat-input").focus();
+    }
   }
 });
 
