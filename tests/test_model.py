@@ -1,6 +1,7 @@
+import json
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from saw_all_god.model import MAX_CONTEXT_CHARS, ModelError, ask_model
 
@@ -33,6 +34,16 @@ class AskModelValidationTests(unittest.TestCase):
         with patch.dict(os.environ, {"SAW_MODEL_BASE_URL": "https://user:pass@example.com/v1"}):
             with self.assertRaisesRegex(ModelError, "without credentials"):
                 ask_model("question", "file.py", "content")
+
+    def test_sends_agent_profile_as_system_instructions(self):
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = b'{"choices":[{"message":{"content":"Suggested fix"}}]}'
+        with patch("saw_all_god.model.URL_OPENER.open", return_value=response) as open_request:
+            answer = ask_model("help", "src/app.py", "print('hello')")
+        request = open_request.call_args.args[0]
+        payload = json.loads(request.data)
+        self.assertIn("Universal Adaptive Intelligence", payload["messages"][0]["content"])
+        self.assertEqual(answer, "Suggested fix")
 
 
 if __name__ == "__main__":
