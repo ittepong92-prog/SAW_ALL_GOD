@@ -46,6 +46,13 @@ set +a
 
 The web dashboard does not read these environment variables for GitHub or model credentials: enter those in the dashboard and save them in its browser-encrypted vault. For remote Codespaces, `SAW_WEB_ACCESS_TOKEN` is read by the server process.
 
+## What you can do
+
+- **Use the local web dashboard:** run `saw-web`, connect to GitHub with a fine-grained PAT, and optionally configure an OpenAI-compatible chat-completions endpoint to ask questions about a selected repository file.
+- **Limit GitHub access:** create a PAT for only the repositories you need, granting **Contents: read/write** and **Pull requests: read/write**. The app uses it to read files and, when you explicitly approve, create a branch and pull request.
+- **Use the CLI:** `saw repos` lists accessible repositories; `saw inspect OWNER/REPO [--path FILE]` inspects metadata or reads a file; `saw ask OWNER/REPO --path FILE --question "..."` asks the configured model about one file.
+- **Propose a change:** `saw propose OWNER/REPO --path FILE --source LOCAL_FILE --title "..." --confirm` submits a one-file change as a PR. The `--confirm` flag is required to perform GitHub writes; the app never merges the PR.
+
 ## Local web dashboard
 
 Start the server and open the printed localhost URL:
