@@ -49,3 +49,27 @@ class WorkCycleTests(unittest.TestCase):
     def test_no_acceptance_criteria_rejected(self):
         with self.assertRaises(ValueError):
             TaskCheckpoint('T1', 'งาน', (), (), 'tester')
+
+
+    def test_review_reports_measurable_progress_without_claiming_verification(self):
+        task = TaskCheckpoint('T2', 'Review a patch', (),
+                              ('unit', 'review', 'integration'), 'tester')
+        result = review(task, [Check('review', 'fail', 'review-log', 'fix edge case'),
+                               Check('unit', 'pass', 'test-log')])
+        self.assertEqual(result['counts'], {'required': 3, 'reported': 2,
+                                           'passed': 1, 'failed': 1, 'missing': 1})
+        self.assertEqual(result['checks'], [
+            {'name': 'unit', 'outcome': 'pass', 'evidence': 'test-log'},
+            {'name': 'review', 'outcome': 'fail', 'evidence': 'review-log'},
+            {'name': 'integration', 'outcome': 'missing', 'evidence': None},
+        ])
+        self.assertEqual(result['evidence_status'], 'unverified')
+        self.assertEqual(result['status'], 'needs_revision')
+
+    def test_review_with_no_reports_has_zero_progress(self):
+        task = TaskCheckpoint('T3', 'Review source', (), ('unit',), 'tester')
+        result = review(task, [])
+        self.assertEqual(result['counts'], {'required': 1, 'reported': 0,
+                                           'passed': 0, 'failed': 0, 'missing': 1})
+        self.assertEqual(result['status'], 'pending')
+        self.assertEqual(result['evidence_status'], 'unverified')
