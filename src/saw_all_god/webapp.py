@@ -3,6 +3,7 @@ import hmac
 import json
 import os
 import re
+import sqlite3
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -12,6 +13,8 @@ from uuid import uuid4
 from .github_api import GitHubClient, GitHubError
 from .model import ModelError, ask_model
 from .paths import validate_repo_path
+from .awakening import audit, CHECKS
+from .mission import MissionStore, REPOSITORY
 
 
 MAX_REQUEST_BYTES = 300_000
@@ -145,6 +148,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                 result = self._list_repositories(payload)
             elif route == "/api/ask":
                 result = self._ask(payload)
+            elif route == "/api/mission/audit":
+                result = self._audit(payload)
             elif route == "/api/propose":
                 result = self._propose(payload)
             else:
@@ -193,6 +198,25 @@ class AgentHandler(BaseHTTPRequestHandler):
             model=required_text(payload, "model_name", 300),
         )
         return {"answer": answer}
+
+    def _audit(self, payload: dict) -> dict:
+        if payload.get("approved") is not True:
+            raise ValueError("Explicit audit approval required")
+        goal = required_text(payload, "goal", 20)
+        if goal not in CHECKS and goal != "all":
+            raise ValueError("Unsupported audit goal")
+        path = getattr(self.server, "mission_state_path", Path.home() / ".god-private" / "mission.sqlite")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            with MissionStore(path) as store:
+                if store.is_stopped():
+                    return {"state": "blocked", "reason": "owner_stop", "checks": {}}
+                client = self._client(payload)
+                owner, repo = REPOSITORY.split("/")
+                ref = client.request("GET", f"{client.repo_path(owner, repo)}/git/ref/heads/main")["object"]["sha"]
+                return audit(store, client, uuid4().hex, ref, goal)
+        except (sqlite3.Error, OSError):
+            raise ValueError("Mission state unavailable; audit stopped") from None
 
     def _propose(self, payload: dict) -> dict:
         if payload.get("approved") is not True:
