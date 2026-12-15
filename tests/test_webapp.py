@@ -44,6 +44,18 @@ class WebAppTests(unittest.TestCase):
             urlopen(request)
         self.assertEqual(raised.exception.code, 403)
 
+    def test_proposal_requires_explicit_approval(self):
+        request = Request(
+            f"{self.base_url}/api/propose",
+            data=b'{"approved": false}',
+            method="POST",
+            headers={"Content-Type": "application/json", "Origin": self.base_url},
+        )
+        with self.assertRaises(HTTPError) as raised:
+            urlopen(request)
+        self.assertEqual(raised.exception.code, 400)
+        self.assertIn("Explicit approval is required", raised.exception.read().decode())
+
     def test_repository_name_requires_owner_and_repo(self):
         self.assertEqual(repository_name("owner/project-name"), ("owner", "project-name"))
         for value in ("owner", "owner/repo/extra", "owner/../repo", "/repo"):

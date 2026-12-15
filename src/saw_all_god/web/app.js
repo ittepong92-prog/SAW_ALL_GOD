@@ -11,7 +11,14 @@ const setStatus = (id, message, isError = false) => {
   element.textContent = message;
   element.classList.toggle("error", isError);
 };
-const toBase64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+function toBase64(value) {
+  const bytes = new Uint8Array(value);
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
 const fromBase64 = (value) => Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
 
 async function deriveKey(passphrase, salt) {
@@ -64,6 +71,7 @@ async function unlockVault() {
       fromBase64(record.ciphertext),
     );
     settings = JSON.parse(decoder.decode(plaintext));
+    if (!settings || typeof settings !== "object" || Array.isArray(settings)) throw new Error("ข้อมูลห้องเก็บคีย์ไม่ถูกต้อง");
     if (!Array.isArray(settings.history)) settings.history = [];
   } else {
     vaultSalt = crypto.getRandomValues(new Uint8Array(16));
