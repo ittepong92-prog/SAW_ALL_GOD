@@ -36,7 +36,7 @@ saw inspect ittepong92-prog/SAW_ALL_GOD
 saw inspect ittepong92-prog/SAW_ALL_GOD --path README.md
 ```
 
-Ask a configured model about one selected file. Only that file and your question are sent to the configured endpoint:
+Ask a configured model about one selected file (up to 50,000 characters). Only that file and your question are sent to the configured endpoint:
 
 ```bash
 export SAW_MODEL_BASE_URL="https://api.example.com/v1"

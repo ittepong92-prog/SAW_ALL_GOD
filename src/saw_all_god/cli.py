@@ -116,3 +116,7 @@ def main() -> None:
         print(f"error: {exc}", file=sys.stderr)
         code = 1
     raise SystemExit(code)
+
+
+if __name__ == "__main__":
+    main()

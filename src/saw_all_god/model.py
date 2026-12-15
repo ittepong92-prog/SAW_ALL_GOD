@@ -5,6 +5,10 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 
+MAX_CONTEXT_CHARS = 50_000
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
 class ModelError(RuntimeError):
     pass
 
@@ -16,8 +20,12 @@ def ask_model(question: str, file_path: str, file_content: str) -> str:
     if not base_url or not api_key or not model:
         raise ModelError("Set SAW_MODEL_BASE_URL, SAW_MODEL_API_KEY, and SAW_MODEL_NAME")
     parsed = urlparse(base_url)
-    if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
+    if parsed.scheme not in {"https", "http"} or not parsed.hostname or parsed.query or parsed.fragment:
+        raise ModelError("Set SAW_MODEL_BASE_URL to an HTTPS endpoint URL without query or fragment")
+    if parsed.scheme == "http" and parsed.hostname not in LOCAL_HOSTS:
         raise ModelError("Model endpoint must use HTTPS unless it is on localhost")
+    if len(file_content) > MAX_CONTEXT_CHARS:
+        raise ModelError(f"Selected file exceeds the {MAX_CONTEXT_CHARS}-character model context limit")
 
     request = Request(
         f"{base_url}/chat/completions",
@@ -54,6 +62,9 @@ def ask_model(question: str, file_path: str, file_content: str) -> str:
     except URLError as exc:
         raise ModelError(f"Could not reach model endpoint: {exc.reason}") from exc
     try:
-        return result["choices"][0]["message"]["content"]
+        answer = result["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError) as exc:
         raise ModelError("Model endpoint returned an unexpected chat-completions response") from exc
+    if not isinstance(answer, str):
+        raise ModelError("Model endpoint returned a non-text response")
+    return answer
