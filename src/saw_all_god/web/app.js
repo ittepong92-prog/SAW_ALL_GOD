@@ -467,12 +467,12 @@ function discardChatProposal() {
 }
 function chatBusy(busy) {
   modelChatBusy = busy;
-  for (const id of ["chat-send","chat-model","chat-code","chat-publish","chat-discard"]) byId(id).disabled = busy;
+  for (const id of ["chat-send","chat-model","chat-code","chat-growth","chat-publish","chat-discard"]) byId(id).disabled = busy;
 }
 async function sendModelChat(mode) {
   if (!vaultCryptoKey || modelChatBusy) return;
   const key = vaultCryptoKey;
-  const message = byId("chat-message").value.trim();
+  const message = mode === "growth" ? "work-cycle" : byId("chat-message").value.trim();
   if (!message) return;
   const config = currentSettings();
   if (!config.modelKey) {
@@ -480,7 +480,7 @@ async function sendModelChat(mode) {
     setStatus("chat-status","OpenAI API key required. GitHub PAT is optional for public reads.",true);
     return;
   }
-  if (!confirm("Send message and GOD source to OpenAI GPT-5.4 mini? Reserve $0.10 from the $2 ledger. Do not include secrets.")) return;
+  if (!confirm(mode === "growth" ? "Review the public work-cycle source once for this commit? Reserve $0.10 from the $2 ledger. No code will be executed or written." : "Send message and GOD source to OpenAI GPT-5.4 mini? Reserve $0.10 from the $2 ledger. Do not include secrets.")) return;
   discardChatProposal();
   chatBusy(true);
   setStatus("chat-status","GOD is working...");
@@ -489,7 +489,7 @@ async function sendModelChat(mode) {
     if (vaultCryptoKey !== key) return;
     const result = await api("/api/chat/model", {
       approved:true, mode, message, request_id:crypto.randomUUID(),
-      github_token:config.githubToken, model_api_key:config.modelKey
+      github_token:mode === "growth" ? "" : config.githubToken, model_api_key:config.modelKey
     });
     if (vaultCryptoKey !== key) return;
 
@@ -506,7 +506,7 @@ async function sendModelChat(mode) {
       byId("chat-proposal-content").textContent = result.proposal.content;
       byId("chat-proposal").classList.remove("hidden");
     }
-    byId("chat-message").value = "";
+    if (mode !== "growth") byId("chat-message").value = "";
     if (mode==="ask" && result.state==="succeeded" && result.model_calls===1 && byId("remember-chat").checked) {
       await rememberHistory(message,result.answer);
       if (vaultCryptoKey!==key) return;
@@ -520,6 +520,7 @@ async function sendModelChat(mode) {
 }
 byId("chat-model").addEventListener("click", () => sendModelChat("ask"));
 byId("chat-code").addEventListener("click", () => sendModelChat("code"));
+byId("chat-growth").addEventListener("click", () => sendModelChat("growth"));
 byId("chat-discard").addEventListener("click", discardChatProposal);
 
 byId("chat-publish").addEventListener("click", async () => {

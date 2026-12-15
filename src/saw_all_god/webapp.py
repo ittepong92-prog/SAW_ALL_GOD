@@ -235,12 +235,21 @@ class AgentHandler(BaseHTTPRequestHandler):
             raise ValueError("Unsupported model parameters")
         message = required_text(payload,"message",4000)
         mode = required_text(payload,"mode",10)
-        if mode not in {"ask","code"}:
+        if mode not in {"ask","code","growth"}:
             raise ValueError("Invalid mode")
         request_id = required_text(payload,"request_id",50)
         if not re.fullmatch(r"[a-zA-Z0-9-]{1,50}",request_id):
             raise ValueError("Invalid request ID")
         key = required_text(payload,"model_api_key",10000)
+        growth_target = "src/saw_all_god/work_cycle.py"
+        if mode == "growth":
+            if message != "work-cycle" or payload.get("github_token") not in (None, ""):
+                raise ValueError("Growth review is limited to the fixed public work-cycle target")
+            message = ("Review " + growth_target + " for one measurable improvement to "
+                       "task correctness or test coverage. Cite the supplied source. "
+                       "Return an advisory finding and a regression test plan, not commands "
+                       "or an executable patch. Do not change authority, budgets, permissions, "
+                       "security controls or runtime capabilities.")
         validate_message(message,draft=True)
         path = getattr(self.server,"mission_state_path",Path.home()/".god-private"/"mission.sqlite")
         try:
@@ -249,6 +258,11 @@ class AgentHandler(BaseHTTPRequestHandler):
                 if store.is_stopped():
                     return {"state":"blocked","reason":"owner_stop","answer":"Owner stopped missions","files":[],"model_calls":0}
                 context = discover(self._read_client(payload),message,draft=True)
+                if mode == "growth":
+                    if len(context["files"]) != 1 or context["files"][0]["path"] != growth_target:
+                        raise ValueError("Growth source unavailable")
+                    # One stable review per source commit, regardless of the browser's request ID.
+                    request_id = "growth-" + context["commit"]
                 if mode == "code" and not context["files"]:
                     raise ValueError("No relevant file found for replacement")
                 context = {k:context[k] for k in ("repository","commit","files")}

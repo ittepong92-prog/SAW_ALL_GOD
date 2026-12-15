@@ -1,10 +1,11 @@
 """Bounded, explicit model dispatch. Never executes or applies model output."""
 import hashlib
 import json
+from urllib.error import HTTPError
 from urllib.request import Request
 from .model import URL_OPENER
 from .agent_profile import AGENT_SYSTEM_PROMPT
-from .mission import Mission, Step, REPOSITORY, run_mission
+from .mission import Mission, MissionBlocked, Step, REPOSITORY, run_mission
 
 MODEL = "gpt-5.4-mini-2026-03-17"
 RESERVE = 100000  # $0.10 per attempted call; no refund or retry.
@@ -34,8 +35,15 @@ def build_request(message, context, key):
 
 def request_model(message, context, key):
     req = build_request(message,context,key)
-    with URL_OPENER.open(req,timeout=60) as response:
-        raw=response.read(256001)
+    try:
+        with URL_OPENER.open(req,timeout=60) as response:
+            raw=response.read(256001)
+    except HTTPError as exc:
+        status = exc.code
+        exc.close()
+        if status in (401, 403, 429):
+            raise MissionBlocked("Provider authorization or quota limit") from None
+        raise
     if len(raw)>256000:
         raise ValueError("Provider response too large")
     choice=json.loads(raw)["choices"][0]

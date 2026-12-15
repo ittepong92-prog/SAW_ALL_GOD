@@ -31,3 +31,7 @@ Python 3.13.5. Existing model and installer source/test blob hashes matched the 
 ## Next acceptance gates
 
 Integrate this module into an owner-controlled interface, verify task identity and evidence independently, implement scoped storage and revocation, evaluate real Thai intent cases, run full regression tests. Do not infer achieved capability from a prototype or change access, budgets or production without approval.
+
+## Progress receipts
+
+Review results include counts of required, reported, passed, failed and missing checks, plus per-check evidence references ordered by the original acceptance criteria. These are deterministic summaries of supplied reports. The evidence_status remains unverified even when all checks report pass. No capability, execution approval, or deployment authority is inferred. Callers must independently verify receipts before accepting a change. The new fields are additive; existing status, missing and lesson_candidates fields remain unchanged.
