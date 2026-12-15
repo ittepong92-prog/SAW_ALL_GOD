@@ -3,6 +3,7 @@ import sqlite3
 from dataclasses import dataclass
 from uuid import uuid4
 
+from .memory_core import SQLiteMemoryCore
 from .tool_router import READ_OPERATIONS, Request, ToolDenied, ToolRouter, _literal
 
 
@@ -16,10 +17,8 @@ class Store:
                 operation TEXT NOT NULL, tool TEXT NOT NULL, at TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, idem TEXT UNIQUE NOT NULL,
                 operation TEXT NOT NULL, resource TEXT NOT NULL, state TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS memory (scope TEXT NOT NULL, key TEXT NOT NULL,
-                content TEXT NOT NULL, source TEXT NOT NULL, version INTEGER NOT NULL,
-                PRIMARY KEY(scope, key));
         ''')
+        self.memory = SQLiteMemoryCore(self.db)
 
     def __enter__(self):
         return self
@@ -97,15 +96,13 @@ class Store:
         return row[0] if row else None
 
     def save_memory(self, scope, key, content, source):
-        if not all(_literal(v) for v in (scope, key, source)) or not isinstance(content, str) or len(content) > 50000:
-            raise ValueError('Invalid memory record')
-        with self.db:
-            self.db.execute('''INSERT INTO memory VALUES (?,?,?,?,1)
-                ON CONFLICT(scope,key) DO UPDATE SET content=excluded.content,
-                source=excluded.source,version=memory.version+1''', (scope, key, content, source))
+        self.memory.save(scope, key, content, source)
 
     def read_memory(self, scope, key):
-        return self.db.execute('SELECT content,source,version FROM memory WHERE scope=? AND key=?', (scope, key)).fetchone()
+        record = self.memory.read(scope, key)
+        if record is None:
+            return None
+        return record.content, record.source, record.version
 
     def learning_summary(self):
         # Observed outcomes only; never modifies policy or code.
