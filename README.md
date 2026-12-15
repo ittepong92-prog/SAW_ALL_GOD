@@ -30,6 +30,18 @@ saw-web
 
 The server binds only to `127.0.0.1`, not your network. In the page, set a vault passphrase, enter provider keys, and click **บันทึกคีย์แบบเข้ารหัส**. Click **อนุมัติและเชื่อมต่อ GitHub** to send the PAT to GitHub and list repositories it can access. The browser stores encrypted settings and question history; the server does not persist credentials.
 
+## Use from a phone with GitHub Codespaces
+
+The default local server is intentionally unavailable to other devices. To use the dashboard on a phone, create a **private** Codespace for this repository. The included devcontainer forwards port `8765` privately. In Codespaces settings, add a repository or Codespace secret named `SAW_WEB_ACCESS_TOKEN` with a randomly generated value of at least 32 characters; for example, generate one with `openssl rand -hex 32` in a trusted terminal. Then, in the Codespace terminal, run:
+
+```bash
+saw-web --remote
+```
+
+Open the forwarded port URL from Codespaces on your phone, enter the remote access token, then unlock the browser-encrypted vault. Keep the port visibility **Private**. The app binds to the Codespace network only in `--remote` mode, accepts forwarded `*.app.github.dev` hosts, and requires the extra access token for every API operation. The remote token is kept in the current browser tab's session storage; log out when finished. Do not expose this port publicly or paste either token into chat/issues.
+
+Codespaces availability and usage limits depend on your GitHub plan. This setup does not grant the app permissions by itself: you still provide a restricted GitHub PAT and explicitly approve each connection or PR action.
+
 The dashboard can:
 
 - Read one selected repository file and send that file plus your question to your configured model endpoint.
@@ -38,7 +50,7 @@ The dashboard can:
 
 The model does not have direct GitHub write tools. Inspect the proposed file and review GitHub checks before merging a PR. The app does not execute shell commands or automatically merge changes.
 
-> Use only on a trusted local machine. The GitHub PAT is sent to GitHub API; the model API key and selected source file are sent to the model endpoint only when you confirm a model request. Do not use a shared browser profile or send sensitive files to third-party model providers.
+> Use only on a trusted device. The GitHub PAT is sent to GitHub API; the model API key and selected source file are sent to the model endpoint only when you confirm a model request. Do not use a shared browser profile or send sensitive files to third-party model providers.
 
 ## CLI commands
 

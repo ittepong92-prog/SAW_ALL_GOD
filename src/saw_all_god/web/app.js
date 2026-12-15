@@ -1,9 +1,11 @@
 const VAULT_KEY = "saw-all-god-vault-v1";
+const REMOTE_TOKEN_KEY = "saw-remote-access-token";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 let vaultCryptoKey = null;
 let vaultSalt = null;
 let settings = null;
+let remoteAccessRequired = false;
 
 const byId = (id) => document.getElementById(id);
 const setStatus = (id, message, isError = false) => {
@@ -95,15 +97,57 @@ async function saveSettings() {
 }
 
 async function api(path, body) {
+  const headers = { "Content-Type": "application/json" };
+  const remoteToken = sessionStorage.getItem(REMOTE_TOKEN_KEY);
+  if (remoteToken) headers["X-SAW-Access-Token"] = remoteToken;
   const response = await fetch(path, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify(body),
     cache: "no-store",
   });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
   return data;
+}
+
+async function healthCheck(token = "") {
+  const headers = token ? { "X-SAW-Access-Token": token } : {};
+  const response = await fetch("/api/health", { headers, cache: "no-store" });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Remote access token is invalid");
+  return data;
+}
+
+async function initializeAccess() {
+  try {
+    const response = await fetch("/api/health", { cache: "no-store" });
+    const data = await response.json();
+    if (response.status === 401 && data.remote_auth_required) {
+      remoteAccessRequired = true;
+      byId("vault-lock").classList.add("hidden");
+      byId("remote-access").classList.remove("hidden");
+      const saved = sessionStorage.getItem(REMOTE_TOKEN_KEY);
+      if (saved) {
+        try {
+          await healthCheck(saved);
+          showVaultUnlock();
+        } catch {
+          sessionStorage.removeItem(REMOTE_TOKEN_KEY);
+        }
+      }
+      byId("remote-logout").classList.remove("hidden");
+      return;
+    }
+    if (!response.ok) throw new Error(data.error || "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
+  } catch (error) {
+    setStatus("vault-status", error.message, true);
+  }
+}
+
+function showVaultUnlock() {
+  byId("remote-access").classList.add("hidden");
+  byId("vault-lock").classList.remove("hidden");
 }
 
 function currentSettings() {
@@ -136,6 +180,20 @@ function setBusy(button, busy) {
   button.disabled = busy;
 }
 
+byId("remote-unlock").addEventListener("click", async () => {
+  const token = byId("remote-token").value;
+  try {
+    if (token.length < 32) throw new Error("Remote Access Token ต้องยาวอย่างน้อย 32 ตัวอักษร");
+    await healthCheck(token);
+    sessionStorage.setItem(REMOTE_TOKEN_KEY, token);
+    byId("remote-token").value = "";
+    showVaultUnlock();
+    setStatus("vault-status", "ยืนยันการเข้าใช้ระยะไกลแล้ว");
+  } catch (error) {
+    setStatus("remote-status", error.message, true);
+  }
+});
+
 byId("unlock-button").addEventListener("click", async () => {
   try {
     setStatus("vault-status", "กำลังปลดล็อก…");
@@ -153,7 +211,7 @@ byId("save-settings").addEventListener("click", async () => {
   }
 });
 
-byId("lock-button").addEventListener("click", () => {
+function clearVaultView() {
   vaultCryptoKey = null;
   vaultSalt = null;
   settings = null;
@@ -163,8 +221,20 @@ byId("lock-button").addEventListener("click", () => {
   byId("history-list").replaceChildren();
   byId("proposal-status").replaceChildren();
   byId("dashboard").classList.add("hidden");
+}
+
+byId("lock-button").addEventListener("click", () => {
+  clearVaultView();
   byId("vault-lock").classList.remove("hidden");
   setStatus("vault-status", "ห้องเก็บคีย์ถูกล็อกแล้ว");
+});
+
+byId("remote-logout").addEventListener("click", () => {
+  sessionStorage.removeItem(REMOTE_TOKEN_KEY);
+  clearVaultView();
+  byId("vault-lock").classList.add("hidden");
+  byId("remote-access").classList.remove("hidden");
+  byId("remote-token").value = "";
 });
 
 byId("connect-github").addEventListener("click", async (event) => {
@@ -279,3 +349,5 @@ byId("clear-history").addEventListener("click", async () => {
     setStatus("connection-status", error.message, true);
   }
 });
+
+initializeAccess();

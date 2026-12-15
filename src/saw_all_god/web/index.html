@@ -19,6 +19,16 @@
       <span class="local-badge"><span class="dot"></span> ทำงานบนเครื่องนี้</span>
     </header>
 
+    <section id="remote-access" class="panel lock-panel hidden">
+      <p class="eyebrow">PRIVATE REMOTE ACCESS</p>
+      <h2>ยืนยันการเข้าใช้</h2>
+      <p class="muted">ป้อน Access Token ที่ตั้งไว้ใน GitHub Codespaces secret ของรีโพนี้ Token จะอยู่ใน sessionStorage ของแท็บนี้เท่านั้น</p>
+      <label for="remote-token">Remote Access Token</label>
+      <input id="remote-token" type="password" autocomplete="current-password" placeholder="วาง token ที่สร้างไว้">
+      <button id="remote-unlock" class="button primary">ยืนยันและเข้าใช้งาน</button>
+      <p id="remote-status" class="status" role="status"></p>
+    </section>
+
     <section id="vault-lock" class="panel lock-panel">
       <div class="panel-heading">
         <div><p class="eyebrow">ENCRYPTED VAULT</p><h2>ปลดล็อกหรือตั้งค่าห้องเก็บคีย์</h2></div>
@@ -35,7 +45,10 @@
       <section class="panel">
         <div class="panel-heading">
           <div><p class="eyebrow">CONNECTIONS</p><h2>คีย์และการเชื่อมต่อ</h2></div>
-          <button id="lock-button" class="button secondary">ล็อก</button>
+          <div class="actions">
+            <button id="remote-logout" class="button secondary hidden">ออกจากระบบระยะไกล</button>
+            <button id="lock-button" class="button secondary">ล็อก</button>
+          </div>
         </div>
         <div class="grid two-col">
           <div>

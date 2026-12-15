@@ -1,5 +1,7 @@
 import argparse
+import hmac
 import json
+import os
 import re
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -51,15 +53,29 @@ class AgentHandler(BaseHTTPRequestHandler):
         return
 
     def _allowed_host(self) -> bool:
+        host = self.headers.get("Host", "").lower()
+        if getattr(self.server, "remote_access", False):
+            hostname = urlsplit(f"//{host}").hostname
+            return bool(hostname and hostname.endswith(".app.github.dev"))
         port = self.server.server_port
-        return self.headers.get("Host", "").lower() in {f"127.0.0.1:{port}", f"localhost:{port}"}
+        return host in {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     def _allowed_origin(self) -> bool:
         origin = self.headers.get("Origin")
         if origin is None:
             return True
+        host = self.headers.get("Host", "").lower()
+        if getattr(self.server, "remote_access", False):
+            return origin == f"https://{host}" and host.endswith(".app.github.dev")
         port = self.server.server_port
         return origin in {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+
+    def _authorized(self) -> bool:
+        if not getattr(self.server, "remote_access", False):
+            return True
+        supplied = self.headers.get("X-SAW-Access-Token", "")
+        expected = self.server.access_token
+        return hmac.compare_digest(supplied, expected)
 
     def _send_static(self, filename: str, content_type: str) -> None:
         body = (STATIC_DIR / filename).read_bytes()
@@ -81,11 +97,14 @@ class AgentHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if not self._allowed_host():
-            _response_json(self, 403, {"error": "Use this app through localhost only"})
+            _response_json(self, 403, {"error": "Use this app through localhost or its private Codespaces URL"})
             return
         route = urlsplit(self.path).path
         if route == "/api/health":
-            _response_json(self, 200, {"status": "ok"})
+            if not self._authorized():
+                _response_json(self, 401, {"remote_auth_required": True, "error": "Enter the remote access token"})
+                return
+            _response_json(self, 200, {"status": "ok", "remote_auth_required": getattr(self.server, "remote_access", False)})
             return
         static_files = {
             "/": ("index.html", "text/html; charset=utf-8"),
@@ -101,6 +120,9 @@ class AgentHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._allowed_host() or not self._allowed_origin():
             _response_json(self, 403, {"error": "Request origin is not allowed"})
+            return
+        if not self._authorized():
+            _response_json(self, 401, {"error": "Remote access token is missing or invalid"})
             return
         if self.headers.get_content_type() != "application/json":
             _response_json(self, 415, {"error": "Content-Type must be application/json"})
@@ -212,14 +234,28 @@ class AgentHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run the SAW_ALL_GOD local web dashboard")
+    parser = argparse.ArgumentParser(description="Run the SAW_ALL_GOD local or private Codespaces web dashboard")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument(
+        "--remote",
+        action="store_true",
+        help="bind to all interfaces for a private GitHub Codespaces forwarded port",
+    )
     args = parser.parse_args()
     if not 1024 <= args.port <= 65535:
         parser.error("--port must be between 1024 and 65535")
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), AgentHandler)
+    access_token = None
+    host = "127.0.0.1"
+    if args.remote:
+        access_token = os.environ.get("SAW_WEB_ACCESS_TOKEN", "")
+        if len(access_token) < 32:
+            parser.error("--remote requires SAW_WEB_ACCESS_TOKEN with at least 32 characters")
+        host = "0.0.0.0"
+    server = ThreadingHTTPServer((host, args.port), AgentHandler)
     server.daemon_threads = True
-    print(f"SAW_ALL_GOD is listening at http://127.0.0.1:{args.port} (local machine only)")
+    server.remote_access = args.remote
+    server.access_token = access_token
+    print(f"SAW_ALL_GOD is listening at http://{host}:{args.port} (remote access: {args.remote})")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

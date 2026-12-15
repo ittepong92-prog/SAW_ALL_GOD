@@ -1,0 +1,13 @@
+{
+  "name": "SAW_ALL_GOD private mobile dashboard",
+  "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
+  "postCreateCommand": "python -m pip install -e .",
+  "forwardPorts": [8765],
+  "portsAttributes": {
+    "8765": {
+      "label": "SAW_ALL_GOD dashboard",
+      "visibility": "private",
+      "onAutoForward": "notify"
+    }
+  }
+}
