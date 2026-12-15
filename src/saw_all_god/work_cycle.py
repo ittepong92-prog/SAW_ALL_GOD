@@ -76,6 +76,19 @@ def review(task: TaskCheckpoint, checks: list[Check]) -> dict:
         'task_id': task.task_id,
         'status': status,
         'missing': missing,
+        'counts': {
+            'required': len(task.required_checks),
+            'reported': len(seen),
+            'passed': len(seen) - len(failures),
+            'failed': len(failures),
+            'missing': len(missing),
+        },
+        'checks': [
+            {'name': name, 'outcome': seen[name].outcome, 'evidence': seen[name].evidence}
+            if name in seen else {'name': name, 'outcome': 'missing', 'evidence': None}
+            for name in task.required_checks
+        ],
+        'evidence_status': 'unverified',
         'lesson_candidates': [
             {'check': check.name, 'evidence': check.evidence, 'proposal': check.proposal}
             for check in failures
