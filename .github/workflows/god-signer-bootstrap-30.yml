@@ -1,0 +1,110 @@
+name: GOD signed mission 30
+on:
+  push:
+    branches: [review/god-signer-bootstrap-30]
+    paths: [.github/workflows/god-signer-bootstrap-30.yml]
+permissions: {}
+concurrency:
+  group: god-signed-mission-30
+  cancel-in-progress: false
+jobs:
+  sign:
+    if: github.repository == 'ittepong92-prog/SAW_ALL_GOD' && github.event_name == 'push' && github.ref == 'refs/heads/review/god-signer-bootstrap-30'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Sign exact reviewed release using installation token
+        env:
+          GOD_APP_PRIVATE_KEY: ${{ secrets.GOD_APP_PRIVATE_KEY }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, pathlib, re, subprocess, tempfile, time
+          import urllib.request, urllib.error
+          REPO = "ittepong92-prog/SAW_ALL_GOD"
+          APP = 6238896
+          BASE = "be19e62720dff3ea9275c7ffc80eaac6941ff4c3"
+          SOURCE = "40e58ab64d363499c3c077cf6b40ceff4d496994"
+          TREE = "3a186cb74da73e18b31177063a99c7176d862b2d"
+          BRANCH = "release/god-mission-signed-30"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect())
+          def request(path, token=None, data=None):
+              headers = {"Accept":"application/vnd.github+json","User-Agent":"GOD-owner-release","X-GitHub-Api-Version":"2022-11-28"}
+              if token: headers["Authorization"]="Bearer "+token
+              if data is not None: headers["Content-Type"]="application/json"
+              req=urllib.request.Request("https://api.github.com"+path,data=json.dumps(data).encode() if data is not None else None,headers=headers)
+              try:
+                  with opener.open(req,timeout=20) as res:
+                      raw=res.read(4000001)
+              except urllib.error.HTTPError as exc:
+                  code=exc.code
+                  exc.close()
+                  raise RuntimeError("GitHub endpoint failed: HTTP "+str(code)) from None
+              if len(raw)>4000000: raise RuntimeError("Response limit exceeded")
+              return json.loads(raw) if raw else {}
+          def b64(raw):
+              return base64.urlsafe_b64encode(raw).rstrip(b"=")
+          def require(condition,label):
+              if not condition: raise RuntimeError(label)
+          key=os.environ.pop("GOD_APP_PRIVATE_KEY","")
+          require(bool(key.strip()),"GOD_APP_PRIVATE_KEY missing")
+          now=int(time.time())
+          msg=b64(b'{"alg":"RS256","typ":"JWT"}')+b"."+b64(json.dumps({"iat":now-60,"exp":now+480,"iss":str(APP)}).encode())
+          with tempfile.TemporaryDirectory() as tmp:
+              pem=pathlib.Path(tmp)/"key.pem"
+              fd=os.open(pem,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+              with os.fdopen(fd,"wb") as out: out.write(key.encode())
+              sig=subprocess.run(["openssl","dgst","-sha256","-sign",str(pem)],input=msg,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True).stdout
+          del key
+          jwt=(msg+b"."+b64(sig)).decode()
+          print("::add-mask::"+jwt,flush=True)
+          app=request("/app",jwt)
+          require(app["id"]==APP and app["slug"]=="waris-god-signer","Unexpected App identity")
+          inst=request("/repos/"+REPO+"/installation",jwt)
+          require(inst["app_id"]==APP and inst["account"]["login"]==REPO.split("/")[0] and inst.get("suspended_at") is None,"Installation not authorized")
+          require(inst.get("repository_selection")=="selected","App must be restricted to selected repositories")
+          require(inst["permissions"].get("contents")=="write","App Contents write missing")
+          token=request("/app/installations/"+str(inst["id"])+"/access_tokens",jwt,{"repositories":[REPO.split("/")[1]],"permissions":{"contents":"write"}})["token"]
+          print("::add-mask::"+token,flush=True)
+          del jwt
+          try:
+              root="/repos/"+REPO
+              require(request(root+"/git/ref/heads/main",token)["object"]["sha"]==BASE,"Main changed; re-review needed")
+              src=request(root+"/git/commits/"+SOURCE,token)
+              require(src["sha"]==SOURCE and src["tree"]["sha"]==TREE,"Reviewed tree mismatch")
+              compare=request(root+"/compare/"+BASE+"..."+SOURCE,token)
+              files=compare["files"]
+              require(len(files)==1 and compare["ahead_by"]==1 and compare["behind_by"]==0 and compare["merge_base_commit"]["sha"]==BASE,"Unexpected release diff")
+              expected_paths={"MISSION.md"}
+              require({f["filename"] for f in files}==expected_paths,"Unexpected release files")
+              additions=[]
+              for f in files:
+                  path=f["filename"]
+                  require(f["status"]=="added" and f["sha"]=="45a42a79135adf5822bb2d4558bb61efdfd3f7c3" and path in expected_paths and not path.startswith(".github/"),"Unexpected file scope")
+                  blob=request(root+"/git/blobs/"+f["sha"],token)
+                  require(blob["encoding"]=="base64" and blob["size"]<=250000,"Unexpected blob")
+                  raw=base64.b64decode(blob["content"])
+                  import hashlib
+                  require(hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\x00"+raw).hexdigest()==f["sha"],"Blob hash mismatch")
+                  additions.append({"path":path,"contents":base64.b64encode(raw).decode()})
+              request(root+"/git/refs",token,{"ref":"refs/heads/"+BRANCH,"sha":BASE})
+              query="mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid}}}"
+              response=request("/graphql",token,{"query":query,"variables":{"input":{"branch":{"repositoryNameWithOwner":REPO,"branchName":BRANCH},"expectedHeadOid":BASE,"message":{"headline":"docs: signed GOD adaptive agent mission"},"fileChanges":{"additions":additions}}}})
+              require(not response.get("errors"),"Signed commit mutation failed")
+              oid=response["data"]["createCommitOnBranch"]["commit"]["oid"]
+              result=request(root+"/git/commits/"+oid,token)
+              require(result["tree"]["sha"]==TREE and [p["sha"] for p in result["parents"]]==[BASE],"Signed tree mismatch")
+              require(result["verification"]["verified"] is True,"Signature not verified")
+              print("GOD_SIGNED_COMMIT="+oid,flush=True)
+              print("GOD_TREE_MATCH=true",flush=True)
+              print("GOD_SIGNATURE_VERIFIED=true",flush=True)
+          finally:
+              try:
+                  req=urllib.request.Request("https://api.github.com/installation/token",method="DELETE",headers={"Authorization":"Bearer "+token,"User-Agent":"GOD-owner-release","Accept":"application/vnd.github+json"})
+                  with opener.open(req,timeout=10): pass
+              except Exception:
+                  print("Token revocation unavailable; token is short-lived",flush=True)
+          PY
