@@ -37,13 +37,15 @@
         <div><p class="eyebrow">GOD EASY MODE</p><h2>เริ่มใช้งานได้เลย</h2></div>
         <button id="public-remote-logout" class="button secondary hidden" type="button">ออกจากระบบระยะไกล</button>
       </div>
-      <p class="muted">ค้นข้อมูลสาธารณะของ SAW_ALL_GOD ได้ทันที ไม่ต้องใช้คีย์ ไม่เรียก AI และไม่แก้ไขรีโพ</p>
+      <p id="public-mode-description" class="muted">ค้นข้อมูลสาธารณะของ SAW_ALL_GOD ได้ทันที ไม่ต้องใช้คีย์ ไม่เรียก AI และไม่แก้ไขรีโพ</p>
       <div id="public-log" class="answer hidden" aria-live="polite"></div>
-      <label for="public-message">ข้อความค้นหา</label>
+      <label for="public-message" id="public-message-label">ข้อความค้นหา</label>
       <textarea id="public-message" rows="4" maxlength="4000" placeholder="เช่น README หรือโครงสร้างโปรเจกต์"></textarea>
       <div class="actions chat-actions">
         <button id="public-send" class="button primary" type="button">ค้นข้อมูล (ฟรี)</button>
-        <button id="open-vault" class="button secondary" type="button">เปิดโหมด AI / ตั้งค่า</button>
+        <button id="public-search" class="button secondary hidden" type="button">ค้นไฟล์ GOD</button>
+        <button id="public-new-chat" class="button secondary hidden" type="button">แชทใหม่</button>
+        <button id="open-vault" class="button secondary" type="button">ตั้งค่า AI เพิ่มเติม / GitHub</button>
       </div>
       <p class="muted">หากเคยบันทึกคีย์ไว้ ให้ปลดล็อกห้องเก็บคีย์ครั้งเดียวต่อเซสชัน ไม่ต้องกรอกคีย์ซ้ำ</p>
       <p id="public-status" class="status" role="status"></p>
