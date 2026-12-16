@@ -3,15 +3,21 @@ import hmac
 import json
 import os
 import re
+import sqlite3
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
-from .github_api import GitHubClient, GitHubError
+from .github_api import GitHubClient, GitHubError, PublicGitHubClient
 from .model import ModelError, ask_model
 from .paths import validate_repo_path
+from .awakening import audit, CHECKS
+from .mission import MissionStore, REPOSITORY
+from .chat import discover, validate_message, safe_entry
+from .coding import generate, parse_proposal, allowed_proposal_path
+from .owner_overview import overview
 
 
 MAX_REQUEST_BYTES = 300_000
@@ -109,6 +115,7 @@ class AgentHandler(BaseHTTPRequestHandler):
         static_files = {
             "/": ("index.html", "text/html; charset=utf-8"),
             "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+            "/vault_store.js": ("vault_store.js", "text/javascript; charset=utf-8"),
             "/styles.css": ("styles.css", "text/css; charset=utf-8"),
         }
         if route not in static_files:
@@ -144,7 +151,17 @@ class AgentHandler(BaseHTTPRequestHandler):
             if route == "/api/repos":
                 result = self._list_repositories(payload)
             elif route == "/api/ask":
-                result = self._ask(payload)
+                raise ValueError("Use the bounded GOD chat instead of the legacy model route")
+            elif route == "/api/owner/overview":
+                result = self._overview(payload)
+            elif route == "/api/chat/model":
+                result = self._chat_model(payload)
+            elif route == "/api/chat/propose":
+                result = self._chat_propose(payload)
+            elif route == "/api/chat":
+                result = self._chat(payload)
+            elif route == "/api/mission/audit":
+                result = self._audit(payload)
             elif route == "/api/propose":
                 result = self._propose(payload)
             else:
@@ -193,6 +210,139 @@ class AgentHandler(BaseHTTPRequestHandler):
             model=required_text(payload, "model_name", 300),
         )
         return {"answer": answer}
+
+    def _read_client(self,payload):
+        token=payload.get("github_token")
+        if token is None or token=="":
+            return PublicGitHubClient()
+        return self._client(payload)
+
+    def _overview(self,payload):
+        if payload!={"approved":True}:
+            raise ValueError("Explicit overview approval required")
+        path=getattr(self.server,"mission_state_path",Path.home()/".god-private"/"mission.sqlite")
+        try:
+            path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+            with MissionStore(path) as store:
+                return overview(store)
+        except (sqlite3.Error,OSError):
+            raise ValueError("Mission state unavailable") from None
+
+    def _chat_model(self, payload: dict) -> dict:
+        if payload.get("approved") is not True:
+            raise ValueError("Explicit approval for OpenAI request required")
+        if set(payload) - {"approved","message","github_token","model_api_key","mode","request_id"}:
+            raise ValueError("Unsupported model parameters")
+        message = required_text(payload,"message",4000)
+        mode = required_text(payload,"mode",10)
+        if mode not in {"ask","code"}:
+            raise ValueError("Invalid mode")
+        request_id = required_text(payload,"request_id",50)
+        if not re.fullmatch(r"[a-zA-Z0-9-]{1,50}",request_id):
+            raise ValueError("Invalid request ID")
+        key = required_text(payload,"model_api_key",10000)
+        validate_message(message,draft=True)
+        path = getattr(self.server,"mission_state_path",Path.home()/".god-private"/"mission.sqlite")
+        try:
+            path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+            with MissionStore(path) as store:
+                if store.is_stopped():
+                    return {"state":"blocked","reason":"owner_stop","answer":"Owner stopped missions","files":[],"model_calls":0}
+                context = discover(self._read_client(payload),message,draft=True)
+                if mode == "code" and not context["files"]:
+                    raise ValueError("No relevant file found for replacement")
+                context = {k:context[k] for k in ("repository","commit","files")}
+                if mode == "code":
+                    message += "\nReturn ONLY a JSON object with keys path, content (complete replacement file), title. Use only the discovered file. No markdown fences."
+                result = generate(store,request_id,message,context,key)
+                if mode == "code" and result["model_calls"]:
+                    try:
+                        result["proposal"] = parse_proposal(result["answer"],context)
+                    except (ValueError,TypeError,KeyError):
+                        result["proposal_error"] = "No valid complete proposal; no write performed"
+                return result
+        except (sqlite3.Error,OSError):
+            raise ValueError("Mission state unavailable; model stopped") from None
+
+    def _chat_propose(self,payload:dict)->dict:
+        if payload.get("approved") is not True or set(payload)-{"approved","github_token","proposal"}:
+            raise ValueError("Explicit review and PR approval required")
+        proposal=payload.get("proposal")
+        if not isinstance(proposal,dict) or set(proposal)!={"path","content","title","base_commit","base_blob"}:
+            raise ValueError("Invalid proposal")
+        path=allowed_proposal_path(proposal["path"])
+        commit,sha=proposal["base_commit"],proposal["base_blob"]
+        checked=parse_proposal(json.dumps({k:proposal[k] for k in ("path","content","title")}),
+                               {"commit":commit,"files":[{"path":path,"sha":sha}]})
+        db=getattr(self.server,"mission_state_path",Path.home()/".god-private"/"mission.sqlite")
+        try:
+            db.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+            with MissionStore(db) as store:
+                if store.is_stopped():
+                    raise ValueError("Owner stopped missions")
+                client=self._client(payload)
+                owner,repo=REPOSITORY.split("/")
+                base=client.repo_path(owner,repo)
+                current=client.request("GET",f"{base}/git/ref/heads/main")["object"]["sha"]
+                if current!=commit:
+                    raise ValueError("Main changed; regenerate proposal")
+                tree=client.request("GET",f"{base}/git/trees/{commit}?recursive=1")
+                if tree.get("truncated") is not False:
+                    raise ValueError("Incomplete inventory")
+                matches=[e for e in tree["tree"] if e.get("path")==path and safe_entry(e) and e.get("sha")==sha]
+                if len(matches)!=1:
+                    raise ValueError("Source changed or is not a permitted existing file")
+                import hashlib
+                branch="god-proposal/"+hashlib.sha256(json.dumps(checked,sort_keys=True).encode()).hexdigest()[:24]
+                if store.is_stopped():
+                    raise ValueError("Owner stopped missions")
+                client.create_branch(owner,repo,branch,commit)
+                if store.is_stopped():
+                    raise ValueError("Owner stopped missions before file update")
+                client.put_file(owner,repo,path,checked["content"],branch,"GOD: "+checked["title"],sha)
+                if store.is_stopped():
+                    raise ValueError("Owner stopped missions before PR")
+                pr=client.open_pull_request(owner,repo,checked["title"],
+                    "Model-generated replacement. Owner approved submission only. Review and test before merging.",branch,"main")
+                return {"url":pr["html_url"],"branch":branch}
+        except (sqlite3.Error,OSError):
+            raise ValueError("Mission state unavailable; PR stopped") from None
+
+    def _chat(self, payload: dict) -> dict:
+        if payload.get("approved") is not True:
+            raise ValueError("Explicit read-only chat approval required")
+        if set(payload) - {"approved", "message", "github_token"}:
+            raise ValueError("Chat accepts only a message and existing GitHub authorization")
+        message = required_text(payload, "message", 4000)
+        validate_message(message)
+        path = getattr(self.server, "mission_state_path", Path.home() / ".god-private" / "mission.sqlite")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            with MissionStore(path) as store:
+                if store.is_stopped():
+                    return {"state": "blocked", "answer": "Owner stopped missions", "files": [], "model_calls": 0}
+                return discover(self._read_client(payload), message)
+        except (sqlite3.Error, OSError):
+            raise ValueError("Mission state unavailable; chat stopped") from None
+
+    def _audit(self, payload: dict) -> dict:
+        if payload.get("approved") is not True:
+            raise ValueError("Explicit audit approval required")
+        goal = required_text(payload, "goal", 20)
+        if goal not in CHECKS and goal != "all":
+            raise ValueError("Unsupported audit goal")
+        path = getattr(self.server, "mission_state_path", Path.home() / ".god-private" / "mission.sqlite")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            with MissionStore(path) as store:
+                if store.is_stopped():
+                    return {"state": "blocked", "reason": "owner_stop", "checks": {}}
+                client = self._read_client(payload)
+                owner, repo = REPOSITORY.split("/")
+                ref = client.request("GET", f"{client.repo_path(owner, repo)}/git/ref/heads/main")["object"]["sha"]
+                return audit(store, client, uuid4().hex, ref, goal)
+        except (sqlite3.Error, OSError):
+            raise ValueError("Mission state unavailable; audit stopped") from None
 
     def _propose(self, payload: dict) -> dict:
         if payload.get("approved") is not True:
