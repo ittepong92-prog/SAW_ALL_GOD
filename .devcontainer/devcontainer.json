@@ -2,10 +2,11 @@
   "name": "SAW_ALL_GOD private mobile dashboard",
   "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
   "postCreateCommand": "python -m pip install -e .",
+  "postStartCommand": "python .devcontainer/start_dashboard.py",
   "forwardPorts": [8765],
   "portsAttributes": {
     "8765": {
-      "label": "SAW_ALL_GOD dashboard",
+      "label": "เปิด GOD Chat",
       "visibility": "private",
       "onAutoForward": "notify"
     }
