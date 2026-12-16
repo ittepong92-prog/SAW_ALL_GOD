@@ -9,6 +9,8 @@ let vaultRevision = null;
 let accessReady = false;
 let remoteAuthRequired = false;
 let publicChatEpoch = 0;
+let localAIEnabled = false;
+let localConversation = [];
 
 const byId = (id) => document.getElementById(id);
 const setStatus = (id, message, isError = false) => {
@@ -171,6 +173,7 @@ async function initializeAccess() {
     }
     if (!response.ok) throw new Error(data.error || "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
     accessReady = true;
+    localAIEnabled = data.local_ai_enabled === true && data.remote_auth_required === false;
     showPublicChat();
   } catch (error) {
     setStatus("startup-status", error.message, true);
@@ -179,6 +182,8 @@ async function initializeAccess() {
 
 function clearPublicChat() {
   publicChatEpoch++;
+  localConversation = [];
+  byId("public-search").disabled = false;
   byId("public-message").value = "";
   byId("public-log").replaceChildren();
   byId("public-log").classList.add("hidden");
@@ -195,6 +200,14 @@ function showPublicChat() {
   byId("vault-restore-file").value = "";
   byId("public-remote-logout").classList.toggle("hidden", !remoteAuthRequired);
   byId("public-chat").classList.remove("hidden");
+  byId("public-send").textContent = localAIEnabled ? "ส่งข้อความ" : "ค้นข้อมูล (ฟรี)";
+  byId("public-search").classList.toggle("hidden", !localAIEnabled);
+  byId("public-new-chat").classList.toggle("hidden", !localAIEnabled);
+  byId("public-mode-description").textContent = localAIEnabled
+    ? "GOD · AI บนคอม (Qwen3 4B) · ไม่ต้องใช้ API Key · ไม่มีสิทธิ์แก้ไฟล์"
+    : "ค้นข้อมูลสาธารณะของ SAW_ALL_GOD ได้ทันที ไม่ต้องใช้คีย์ ไม่เรียก AI และไม่แก้ไขรีโพ";
+  byId("public-message-label").textContent = localAIEnabled ? "ข้อความถึง GOD" : "ข้อความค้นหา";
+  byId("public-message").placeholder = localAIEnabled ? "ถาม GOD ได้เลย…" : "เช่น README หรือโครงสร้างโปรเจกต์";
 }
 
 function showVaultUnlock() {
@@ -217,31 +230,41 @@ function showVaultUnlock() {
 byId("open-vault").addEventListener("click", showVaultUnlock);
 byId("back-public-chat").addEventListener("click", showPublicChat);
 
-byId("public-send").addEventListener("click", async () => {
+async function sendPublic(useAI) {
   const button = byId("public-send");
   const message = byId("public-message").value.trim();
   if (!accessReady || vaultCryptoKey || button.disabled || !message ||
       byId("public-chat").classList.contains("hidden")) return;
   const epoch = publicChatEpoch;
   button.disabled = true;
-  setStatus("public-status", "กำลังค้นข้อมูลสาธารณะ…");
+  byId("public-search").disabled = true;
+  setStatus("public-status", useAI ? "GOD กำลังคิด…" : "กำลังค้นข้อมูลสาธารณะ…");
   try {
-    const result = await api("/api/chat", {approved: true, message});
+    const messages = [...localConversation.slice(-8), {role:"user",content:message}];
+    while (messages.reduce((sum,item)=>sum+item.content.length,0)>12000 && messages.length>1) messages.splice(0,2);
+    const result = useAI ? await api("/api/chat/local", {approved:true,messages})
+      : await api("/api/chat", {approved: true, message});
     if (epoch !== publicChatEpoch || !accessReady) return;
     const entry = document.createElement("div");
-    entry.textContent = message + "\n" + (result.answer || result.reason || result.state || "");
+    const answer = result.answer || result.reason || result.state || "";
+    entry.textContent = "คุณ: " + message + "\nGOD: " + answer;
+    if (useAI && result.state==="succeeded") localConversation = [...messages,{role:"assistant",content:answer}].slice(-8);
     const log = byId("public-log");
     log.classList.remove("hidden");
     log.append(entry);
     while (log.children.length > 10) log.firstElementChild.remove();
     byId("public-message").value = "";
-    setStatus("public-status", "สถานะ: " + result.state + " · ไม่เรียก AI");
+    setStatus("public-status", "สถานะ: " + result.state + (useAI ? " · AI บนคอม" : " · ไม่เรียก AI"));
   } catch (error) {
     if (epoch === publicChatEpoch) setStatus("public-status", error.message, true);
   } finally {
-    if (epoch === publicChatEpoch) button.disabled = false;
+    if (epoch === publicChatEpoch) {button.disabled = false;byId("public-search").disabled=false;}
   }
-});
+}
+byId("public-send").addEventListener("click",()=>sendPublic(localAIEnabled));
+byId("public-search").addEventListener("click",()=>sendPublic(false));
+byId("public-new-chat").addEventListener("click",clearPublicChat);
+byId("public-message").addEventListener("keydown",event=>{if(event.key==="Enter" && !event.shiftKey && !event.isComposing){event.preventDefault();sendPublic(localAIEnabled);}});
 
 function currentSettings() {
   settingsFromForm();
