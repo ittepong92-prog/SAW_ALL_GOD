@@ -6,15 +6,16 @@
   <meta name="referrer" content="no-referrer">
   <title>SAW_ALL_GOD · Local Copilot</title>
   <link rel="stylesheet" href="/styles.css">
+  <script src="/vault_store.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
   <main class="shell">
     <header class="topbar">
       <div>
-        <p class="eyebrow">SAW_ALL_GOD · LOCAL AGENT</p>
-        <h1>ผู้ช่วยดูแล GitHub</h1>
-        <p class="muted">ถามเกี่ยวกับโค้ด เชื่อมต่อ GitHub และเสนอการแก้ไขผ่าน Pull Request</p>
+        <p class="eyebrow">GOD</p>
+        <h1>วันนี้ให้ GOD ช่วยอะไร?</h1>
+        <p class="muted">พิมพ์สิ่งที่ต้องการเป็นภาษาไทย ไม่ต้องเขียนโค้ด</p>
       </div>
       <span class="local-badge"><span class="dot"></span><span id="access-label">ทำงานบนเครื่องนี้</span></span>
     </header>
@@ -37,6 +38,11 @@
       <label for="vault-passphrase">รหัสผ่านห้องเก็บคีย์ (อย่างน้อย 12 ตัวอักษร)</label>
       <input id="vault-passphrase" type="password" autocomplete="current-password" minlength="12" placeholder="ตั้งรหัสผ่านยาวและไม่ซ้ำ">
       <button id="unlock-button" class="button primary">ปลดล็อก / สร้างห้องเก็บคีย์</button>
+      <details><summary>กู้คืนห้องเก็บคีย์จากไฟล์สำรอง</summary>
+        <p class="muted">เลือกไฟล์เข้ารหัส และใส่รหัสผ่านเดิมก่อนกู้คืน ใช้ได้เฉพาะเบราว์เซอร์ที่ยังไม่มี Vault เพื่อป้องกันข้อมูลสูญหาย</p>
+        <input id="vault-restore-file" type="file" accept=".json,application/json">
+        <button id="vault-restore" class="button secondary" type="button">กู้คืน Vault</button>
+      </details>
       <p id="vault-status" class="status" role="status">เริ่มต้นด้วยการตั้งรหัสผ่านห้องเก็บคีย์</p>
       <p class="warning">ถ้าลืมรหัสผ่าน จะกู้คืนคีย์ที่เข้ารหัสไว้ไม่ได้ อย่าใช้เครื่องที่ผู้อื่นเข้าถึงโปรไฟล์เบราว์เซอร์ของคุณได้</p>
     </section>
@@ -44,11 +50,55 @@
     <div id="dashboard" class="dashboard hidden">
       <section class="panel">
         <div class="panel-heading">
-          <div><p class="eyebrow">CONNECTIONS</p><h2>คีย์และการเชื่อมต่อ</h2></div>
+          <div><p class="eyebrow">GOD CHAT</p><h2>สั่งงาน GOD</h2></div>
           <div class="actions">
             <button id="remote-logout" class="button secondary hidden">ออกจากระบบระยะไกล</button>
             <button id="lock-button" class="button secondary">ล็อก</button>
           </div>
+        </div>
+        <p class="muted">ทำงานเฉพาะ SAW_ALL_GOD และขออนุมัติก่อนส่งงานแก้ไข</p>
+        <div id="chat-log" class="answer" aria-live="polite"></div>
+        <label for="chat-message">ข้อความถึง GOD</label>
+        <textarea id="chat-message" rows="4" maxlength="4000" placeholder="ถามหรือสั่งงาน GOD ได้เลย…"></textarea>
+        <div class="actions chat-actions">
+          <button id="chat-model" class="button primary" type="button">ส่งข้อความ</button>
+        </div>
+        <details class="chat-modes">
+          <summary>เลือกโหมดทำงาน</summary>
+          <div class="actions">
+            <button id="chat-code" class="button secondary" type="button">ช่วยแก้ไขโค้ด</button>
+            <button id="chat-send" class="button secondary" type="button">ค้นหาข้อมูล (ไม่ใช้ AI)</button>
+          </div>
+        </details>
+        <p class="muted">AI: GPT-5.4 mini · กันงบ $0.10 ต่อคำขอ · วงเงินสะสมใน ledger $2 · ไม่มีการเรียกซ้ำอัตโนมัติ</p>
+        <section id="chat-proposal" class="hidden" aria-label="ตรวจสอบร่างก่อนสร้าง PR">
+          <h3>ตรวจสอบโค้ดที่ GOD เสนอ</h3>
+          <p id="chat-proposal-meta" class="muted"></p>
+          <pre id="chat-proposal-content" class="answer"></pre>
+          <button id="chat-publish" class="button secondary" type="button">อนุมัติและเปิด Pull Request</button>
+          <button id="chat-discard" class="button secondary" type="button">ยกเลิกร่าง</button>
+        </section>
+        <label class="check-row"><input id="remember-chat" type="checkbox"> บันทึกคำถามและคำตอบ AI ใน Vault ของเบราว์เซอร์ (ไม่ส่งประวัติไปยังโมเดลอัตโนมัติ)</label>
+        <p id="chat-status" class="status" role="status"></p>
+      </section>
+      <section class="panel">
+        <div class="panel-heading"><h2>สถานะ GOD</h2></div>
+        <p class="muted">ตรวจงบประมาณและผลลัพธ์จาก Ledger จริง พร้อมข้อมูลพื้นฐานของเครื่องที่ให้บริการ ไม่เรียก Model API</p>
+        <button id="owner-overview" class="button secondary" type="button">ตรวจสถานะ GOD</button>
+        <pre id="owner-overview-result" class="status" role="status"></pre>
+      </section>
+      <section class="panel">
+        <h2>GOD AWAKENING</h2>
+        <p>Read-only repository audit. No Model API calls.</p>
+        <button id="god-audit" class="button primary" type="button">GOD Audit</button>
+        <pre id="god-audit-result" class="status" role="status"></pre>
+      </section>
+      <details id="advanced-controls" class="panel">
+        <summary>ตั้งค่าและเครื่องมือขั้นสูง</summary>
+      <section class="panel">
+        <div class="panel-heading">
+          <div><p class="eyebrow">CONNECTIONS</p><h2>คีย์และการเชื่อมต่อ</h2></div>
+
         </div>
         <div class="grid two-col">
           <div>
@@ -72,6 +122,7 @@
         </div>
         <div class="actions">
           <button id="save-settings" class="button primary">บันทึกคีย์แบบเข้ารหัส</button>
+          <button id="vault-export" class="button secondary" type="button">สำรอง Vault แบบเข้ารหัส</button>
           <button id="connect-github" class="button secondary">อนุมัติและเชื่อมต่อ GitHub</button>
         </div>
         <p id="connection-status" class="status" role="status"></p>
@@ -86,8 +137,8 @@
         </div>
         <label for="question">ต้องการให้ช่วยอะไร</label>
         <textarea id="question" rows="3" placeholder="อธิบายงานที่ต้องการ เช่น ช่วยสรุปไฟล์นี้ หรือเสนอแนวทางแก้บั๊ก"></textarea>
-        <div class="actions"><button id="ask-button" class="button primary">ถามโมเดล</button></div>
-        <p class="muted">การถามจะส่งเฉพาะไฟล์ที่เลือกและคำถามไปยัง Model API ที่ตั้งค่าไว้ ไฟล์ต้องไม่เกิน 50,000 ตัวอักษร</p>
+        <div class="actions"><button id="ask-button" class="button primary" disabled>ถามโมเดล</button></div>
+        <p class="muted">ปิดเส้นทาง Model API แบบเดิมแล้ว กรุณาใช้ GOD CHAT ซึ่งควบคุมงบประมาณ</p>
         <div id="answer" class="answer hidden" aria-live="polite"></div>
       </section>
 
@@ -109,6 +160,7 @@
         <p class="muted">ประวัติคำถามและคำตอบถูกเก็บเข้ารหัสในห้องเก็บคีย์เดียวกัน</p>
         <ol id="history-list" class="history-list"></ol>
       </section>
+      </details>
     </div>
     <footer id="scope-note">เปิดผ่านเครื่องนี้เท่านั้น · คีย์ไม่ควรถูก commit หรือแชร์ · ตรวจสอบทุกคำตอบและ PR ก่อน merge</footer>
   </main>

@@ -1,0 +1,5 @@
+# Owner review by default. Only these three non-authoritative docs have no code owner.
+* @ittepong92-prog
+/docs/low-risk/notes.md
+/docs/low-risk/examples.md
+/docs/low-risk/changelog.md
