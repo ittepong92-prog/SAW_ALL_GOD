@@ -24,15 +24,26 @@ class SQLiteMemoryCore:
             source TEXT NOT NULL, version INTEGER NOT NULL,
             PRIMARY KEY(scope, key))''')
 
-    def save(self, scope: str, key: str, content: str, source: str) -> None:
+    def save(self, scope: str, key: str, content: str, source: str, *,
+             max_records: int | None = None) -> None:
         if (not all(_literal(value) for value in (scope, key, source))
                 or not isinstance(content, str) or len(content) > 50000):
             raise ValueError('Invalid memory record')
+        if max_records is not None and (type(max_records) is not int or not 1 <= max_records <= 1_000_000):
+            raise ValueError('Invalid memory capacity')
+        # One SQLite write statement checks capacity and inserts atomically.
+        # Existing keys remain updatable even when the scope is full.
         with self.db:
-            self.db.execute('''INSERT INTO memory VALUES (?,?,?,?,1)
+            result = self.db.execute("""INSERT INTO memory (scope,key,content,source,version)
+                SELECT ?,?,?,?,1
+                WHERE ? IS NULL
+                   OR EXISTS (SELECT 1 FROM memory WHERE scope=? AND key=?)
+                   OR (SELECT COUNT(*) FROM memory WHERE scope=?) < ?
                 ON CONFLICT(scope,key) DO UPDATE SET content=excluded.content,
-                source=excluded.source,version=memory.version+1''',
-                            (scope, key, content, source))
+                source=excluded.source,version=memory.version+1""",
+                (scope, key, content, source, max_records, scope, key, scope, max_records))
+            if result.rowcount != 1:
+                raise ValueError('Local evidence limit reached; no record changed')
 
     def read(self, scope: str, key: str) -> MemoryRecord | None:
         if not all(_literal(value) for value in (scope, key)):
