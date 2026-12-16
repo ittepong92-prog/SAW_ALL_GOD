@@ -59,13 +59,17 @@ def local_reply(messages):
             data = json.loads(raw)
             if data.get("model") != MODEL or data.get("done") is not True:
                 raise ValueError("incomplete response")
+            if data.get("done_reason") == "length":
+                raise ModelError("Local AI reached its answer limit. Ask a shorter question.")
             parsed = json.loads(data["message"]["content"])
             if not isinstance(parsed, dict) or set(parsed) != {"answer"}:
                 raise ValueError("invalid answer format")
             answer = parsed["answer"]
             if not isinstance(answer, str) or not answer.strip() or "<think>" in answer or "</think>" in answer:
                 raise ValueError("no final answer")
-            return answer.strip()[:4000]
+            if len(answer.strip()) > 4000:
+                raise ModelError("Local AI answer exceeds the display limit. Ask for a shorter answer.")
+            return answer.strip()
         except (OSError, URLError, HTTPError, ValueError, KeyError, TypeError, AttributeError):
             raise ModelError("Local AI did not return an answer. Check Ollama and try again.") from None
     finally:
