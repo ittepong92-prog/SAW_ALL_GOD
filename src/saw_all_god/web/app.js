@@ -10,6 +10,8 @@ let accessReady = false;
 let remoteAuthRequired = false;
 let publicChatEpoch = 0;
 let localAIEnabled = false;
+let managedOpenAIEnabled = false;
+let publicAIMode = "off";
 let localConversation = [];
 
 const byId = (id) => document.getElementById(id);
@@ -161,7 +163,7 @@ async function initializeAccess() {
       const saved = sessionStorage.getItem(REMOTE_TOKEN_KEY);
       if (saved) {
         try {
-          await healthCheck(saved);
+          configurePublicAI(await healthCheck(saved));
           accessReady = true;
           showPublicChat();
         } catch {
@@ -173,11 +175,17 @@ async function initializeAccess() {
     }
     if (!response.ok) throw new Error(data.error || "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
     accessReady = true;
-    localAIEnabled = data.local_ai_enabled === true && data.remote_auth_required === false;
+    configurePublicAI(data);
     showPublicChat();
   } catch (error) {
     setStatus("startup-status", error.message, true);
   }
+}
+
+function configurePublicAI(data) {
+  localAIEnabled = data.local_ai_enabled === true && data.remote_auth_required === false;
+  managedOpenAIEnabled = data.managed_openai_enabled === true;
+  publicAIMode = managedOpenAIEnabled ? "openai" : localAIEnabled ? "local" : "off";
 }
 
 function clearPublicChat() {
@@ -200,14 +208,21 @@ function showPublicChat() {
   byId("vault-restore-file").value = "";
   byId("public-remote-logout").classList.toggle("hidden", !remoteAuthRequired);
   byId("public-chat").classList.remove("hidden");
-  byId("public-send").textContent = localAIEnabled ? "ส่งข้อความ" : "ค้นข้อมูล (ฟรี)";
-  byId("public-search").classList.toggle("hidden", !localAIEnabled);
-  byId("public-new-chat").classList.toggle("hidden", !localAIEnabled);
-  byId("public-mode-description").textContent = localAIEnabled
-    ? "GOD · AI บนคอม (Qwen3 4B) · ไม่ต้องใช้ API Key · ไม่มีสิทธิ์แก้ไฟล์"
+  const selector = byId("public-ai-mode");
+  selector.querySelector('[value="openai"]').disabled = !managedOpenAIEnabled;
+  selector.querySelector('[value="local"]').disabled = !localAIEnabled;
+  selector.value = publicAIMode;
+  const enabled = publicAIMode !== "off";
+  byId("public-send").textContent = enabled ? "ส่งข้อความ" : "ค้นข้อมูล (ฟรี)";
+  byId("public-search").classList.toggle("hidden", !enabled);
+  byId("public-new-chat").classList.toggle("hidden", !enabled);
+  byId("public-mode-description").textContent = publicAIMode === "openai"
+    ? "GOD · OpenAI GPT · คีย์อยู่ฝั่งเซิร์ฟเวอร์ · ส่งข้อความและบริบทล่าสุดไป OpenAI · กันงบ $0.10 ต่อคำขอ / วงเงินรวม $2"
+    : publicAIMode === "local"
+    ? "GOD · AI บนคอม (Qwen3 4B) · ไม่ต้องใช้ API Key · ไม่มีสิทธิ์แก้ไฟล์" + (!managedOpenAIEnabled ? " · OpenAI ยังไม่พร้อมบนเซิร์ฟเวอร์นี้" : "")
     : "ค้นข้อมูลสาธารณะของ SAW_ALL_GOD ได้ทันที ไม่ต้องใช้คีย์ ไม่เรียก AI และไม่แก้ไขรีโพ";
-  byId("public-message-label").textContent = localAIEnabled ? "ข้อความถึง GOD" : "ข้อความค้นหา";
-  byId("public-message").placeholder = localAIEnabled ? "ถาม GOD ได้เลย…" : "เช่น README หรือโครงสร้างโปรเจกต์";
+  byId("public-message-label").textContent = enabled ? "ข้อความถึง GOD" : "ข้อความค้นหา";
+  byId("public-message").placeholder = enabled ? "ถาม GOD ได้เลย…" : "เช่น README หรือโครงสร้างโปรเจกต์";
 }
 
 function showVaultUnlock() {
@@ -230,7 +245,17 @@ function showVaultUnlock() {
 byId("open-vault").addEventListener("click", showVaultUnlock);
 byId("back-public-chat").addEventListener("click", showPublicChat);
 
-async function sendPublic(useAI) {
+byId("public-ai-mode").addEventListener("change", () => {
+  const mode = byId("public-ai-mode").value;
+  if (!["off", "local", "openai"].includes(mode) ||
+      (mode === "local" && !localAIEnabled) || (mode === "openai" && !managedOpenAIEnabled)) return;
+  clearPublicChat();
+  publicAIMode = mode;
+  showPublicChat();
+});
+async function sendPublic(mode) {
+  const useAI = mode !== "off";
+  if ((mode === "openai" && !managedOpenAIEnabled) || (mode === "local" && !localAIEnabled)) return;
   const button = byId("public-send");
   const message = byId("public-message").value.trim();
   if (!accessReady || vaultCryptoKey || button.disabled || !message ||
@@ -242,7 +267,9 @@ async function sendPublic(useAI) {
   try {
     const messages = [...localConversation.slice(-8), {role:"user",content:message}];
     while (messages.reduce((sum,item)=>sum+item.content.length,0)>12000 && messages.length>1) messages.splice(0,2);
-    const result = useAI ? await api("/api/chat/local", {approved:true,messages})
+    const result = mode === "openai"
+      ? await api("/api/chat/openai", {approved:true,messages,request_id:crypto.randomUUID()})
+      : mode === "local" ? await api("/api/chat/local", {approved:true,messages})
       : await api("/api/chat", {approved: true, message});
     if (epoch !== publicChatEpoch || !accessReady) return;
     const entry = document.createElement("div");
@@ -254,17 +281,17 @@ async function sendPublic(useAI) {
     log.append(entry);
     while (log.children.length > 10) log.firstElementChild.remove();
     byId("public-message").value = "";
-    setStatus("public-status", "สถานะ: " + result.state + (useAI ? " · AI บนคอม" : " · ไม่เรียก AI"));
+    setStatus("public-status", "สถานะ: " + result.state + (mode === "openai" ? " · OpenAI GPT" : mode === "local" ? " · AI บนคอม" : " · ไม่เรียก AI"));
   } catch (error) {
     if (epoch === publicChatEpoch) setStatus("public-status", error.message, true);
   } finally {
     if (epoch === publicChatEpoch) {button.disabled = false;byId("public-search").disabled=false;}
   }
 }
-byId("public-send").addEventListener("click",()=>sendPublic(localAIEnabled));
-byId("public-search").addEventListener("click",()=>sendPublic(false));
+byId("public-send").addEventListener("click",()=>sendPublic(publicAIMode));
+byId("public-search").addEventListener("click",()=>sendPublic("off"));
 byId("public-new-chat").addEventListener("click",clearPublicChat);
-byId("public-message").addEventListener("keydown",event=>{if(event.key==="Enter" && !event.shiftKey && !event.isComposing){event.preventDefault();sendPublic(localAIEnabled);}});
+byId("public-message").addEventListener("keydown",event=>{if(event.key==="Enter" && !event.shiftKey && !event.isComposing){event.preventDefault();sendPublic(publicAIMode);}});
 
 function currentSettings() {
   settingsFromForm();
@@ -300,7 +327,7 @@ byId("remote-unlock").addEventListener("click", async () => {
   const token = byId("remote-token").value;
   try {
     if (token.length < 32) throw new Error("Remote Access Token ต้องยาวอย่างน้อย 32 ตัวอักษร");
-    await healthCheck(token);
+    configurePublicAI(await healthCheck(token));
     sessionStorage.setItem(REMOTE_TOKEN_KEY, token);
     byId("remote-token").value = "";
     accessReady = true;
