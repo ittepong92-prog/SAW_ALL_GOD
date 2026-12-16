@@ -34,7 +34,7 @@ Start the server and open the printed localhost URL:
 saw-web
 ```
 
-The server binds only to `127.0.0.1`, not your network. In the page, set a vault passphrase, enter provider keys, and click **บันทึกคีย์แบบเข้ารหัส**. Click **อนุมัติและเชื่อมต่อ GitHub** to send the PAT to GitHub and list repositories it can access. The browser stores encrypted settings and question history; the server does not persist credentials.
+The server binds only to `127.0.0.1`, not your network. Easy Mode opens a free read-only search of the public SAW_ALL_GOD repository without a vault, GitHub token or model API key. This is repository discovery, not generative AI. Choose **เปิดโหมด AI / ตั้งค่า** only when you need AI or privileged operations. Set or unlock the vault and save provider keys once using **บันทึกคีย์แบบเข้ารหัส**. Existing saved keys are restored on unlock; the vault stays unlocked in the current page until locked or reloaded. The next page load requires the existing vault passphrase for privileged operations, not the provider keys again. Public search remains available without unlocking. Click **อนุมัติและเชื่อมต่อ GitHub** only when you need the PAT to list accessible repositories. The browser stores encrypted settings and question history; the server does not persist credentials. No vault passphrase or decryption key is persisted to restore privileged sessions automatically. Model usage still requires a provider API key and explicit approval.
 
 ## Use from a phone with GitHub Codespaces
 
