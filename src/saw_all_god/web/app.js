@@ -6,6 +6,11 @@ let vaultCryptoKey = null;
 let vaultSalt = null;
 let settings = null;
 let vaultRevision = null;
+let accessReady = false;
+let remoteAuthRequired = false;
+let publicChatEpoch = 0;
+let localAIEnabled = false;
+let localConversation = [];
 
 const byId = (id) => document.getElementById(id);
 const setStatus = (id, message, isError = false) => {
@@ -65,6 +70,7 @@ function fillForm() {
 }
 
 async function unlockVault(importFile = null) {
+  if (!accessReady) throw new Error("ยืนยันการเชื่อมต่อก่อน");
   if (!window.crypto?.subtle) throw new Error("Web Crypto unavailable; use a current browser on localhost or private HTTPS.");
   const passphrase = byId("vault-passphrase").value;
   if (passphrase.length < 12) throw new Error("Use a vault passphrase of at least 12 characters.");
@@ -100,6 +106,8 @@ async function unlockVault(importFile = null) {
   vaultRevision=revision;
   byId("vault-passphrase").value="";
   byId("vault-restore-file").value="";
+  clearPublicChat();
+  byId("public-chat").classList.add("hidden");
   byId("vault-lock").classList.add("hidden");
   byId("dashboard").classList.remove("hidden");
   fillForm();
@@ -144,6 +152,8 @@ async function initializeAccess() {
     const response = await fetch("/api/health", { cache: "no-store" });
     const data = await response.json();
     if (response.status === 401 && data.remote_auth_required) {
+      remoteAuthRequired = true;
+      byId("startup-status").classList.add("hidden");
       byId("access-label").textContent = "Codespaces ส่วนตัว";
       byId("scope-note").textContent = "เชื่อมต่อผ่าน private Codespaces · ล็อกเอาต์เมื่อใช้งานเสร็จ";
       byId("vault-lock").classList.add("hidden");
@@ -152,7 +162,8 @@ async function initializeAccess() {
       if (saved) {
         try {
           await healthCheck(saved);
-          showVaultUnlock();
+          accessReady = true;
+          showPublicChat();
         } catch {
           sessionStorage.removeItem(REMOTE_TOKEN_KEY);
         }
@@ -161,15 +172,99 @@ async function initializeAccess() {
       return;
     }
     if (!response.ok) throw new Error(data.error || "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
+    accessReady = true;
+    localAIEnabled = data.local_ai_enabled === true && data.remote_auth_required === false;
+    showPublicChat();
   } catch (error) {
-    setStatus("vault-status", error.message, true);
+    setStatus("startup-status", error.message, true);
   }
 }
 
-function showVaultUnlock() {
-  byId("remote-access").classList.add("hidden");
-  byId("vault-lock").classList.remove("hidden");
+function clearPublicChat() {
+  publicChatEpoch++;
+  localConversation = [];
+  byId("public-search").disabled = false;
+  byId("public-message").value = "";
+  byId("public-log").replaceChildren();
+  byId("public-log").classList.add("hidden");
+  byId("public-send").disabled = false;
+  setStatus("public-status", "");
 }
+
+function showPublicChat() {
+  if (!accessReady || vaultCryptoKey) return;
+  byId("startup-status").classList.add("hidden");
+  byId("remote-access").classList.add("hidden");
+  byId("vault-lock").classList.add("hidden");
+  byId("vault-passphrase").value = "";
+  byId("vault-restore-file").value = "";
+  byId("public-remote-logout").classList.toggle("hidden", !remoteAuthRequired);
+  byId("public-chat").classList.remove("hidden");
+  byId("public-send").textContent = localAIEnabled ? "ส่งข้อความ" : "ค้นข้อมูล (ฟรี)";
+  byId("public-search").classList.toggle("hidden", !localAIEnabled);
+  byId("public-new-chat").classList.toggle("hidden", !localAIEnabled);
+  byId("public-mode-description").textContent = localAIEnabled
+    ? "GOD · AI บนคอม (Qwen3 4B) · ไม่ต้องใช้ API Key · ไม่มีสิทธิ์แก้ไฟล์"
+    : "ค้นข้อมูลสาธารณะของ SAW_ALL_GOD ได้ทันที ไม่ต้องใช้คีย์ ไม่เรียก AI และไม่แก้ไขรีโพ";
+  byId("public-message-label").textContent = localAIEnabled ? "ข้อความถึง GOD" : "ข้อความค้นหา";
+  byId("public-message").placeholder = localAIEnabled ? "ถาม GOD ได้เลย…" : "เช่น README หรือโครงสร้างโปรเจกต์";
+}
+
+function showVaultUnlock() {
+  if (!accessReady || vaultCryptoKey) return;
+  clearPublicChat();
+  byId("remote-access").classList.add("hidden");
+  byId("public-chat").classList.add("hidden");
+  byId("vault-remote-logout").classList.toggle("hidden", !remoteAuthRequired);
+  byId("vault-lock").classList.remove("hidden");
+  try {
+    setStatus("vault-status", localStorage.getItem(VAULT_KEY)
+      ? "ใช้รหัสเดิมเพื่อเปิดคีย์ที่บันทึกไว้ ไม่ต้องกรอกคีย์ซ้ำ"
+      : "ตั้งรหัสห้องเก็บคีย์ครั้งแรก แล้วบันทึกคีย์แบบเข้ารหัส");
+  } catch (error) {
+    setStatus("vault-status", error.message, true);
+  }
+  byId("vault-passphrase").focus();
+}
+
+byId("open-vault").addEventListener("click", showVaultUnlock);
+byId("back-public-chat").addEventListener("click", showPublicChat);
+
+async function sendPublic(useAI) {
+  const button = byId("public-send");
+  const message = byId("public-message").value.trim();
+  if (!accessReady || vaultCryptoKey || button.disabled || !message ||
+      byId("public-chat").classList.contains("hidden")) return;
+  const epoch = publicChatEpoch;
+  button.disabled = true;
+  byId("public-search").disabled = true;
+  setStatus("public-status", useAI ? "GOD กำลังคิด…" : "กำลังค้นข้อมูลสาธารณะ…");
+  try {
+    const messages = [...localConversation.slice(-8), {role:"user",content:message}];
+    while (messages.reduce((sum,item)=>sum+item.content.length,0)>12000 && messages.length>1) messages.splice(0,2);
+    const result = useAI ? await api("/api/chat/local", {approved:true,messages})
+      : await api("/api/chat", {approved: true, message});
+    if (epoch !== publicChatEpoch || !accessReady) return;
+    const entry = document.createElement("div");
+    const answer = result.answer || result.reason || result.state || "";
+    entry.textContent = "คุณ: " + message + "\nGOD: " + answer;
+    if (useAI && result.state==="succeeded") localConversation = [...messages,{role:"assistant",content:answer}].slice(-8);
+    const log = byId("public-log");
+    log.classList.remove("hidden");
+    log.append(entry);
+    while (log.children.length > 10) log.firstElementChild.remove();
+    byId("public-message").value = "";
+    setStatus("public-status", "สถานะ: " + result.state + (useAI ? " · AI บนคอม" : " · ไม่เรียก AI"));
+  } catch (error) {
+    if (epoch === publicChatEpoch) setStatus("public-status", error.message, true);
+  } finally {
+    if (epoch === publicChatEpoch) {button.disabled = false;byId("public-search").disabled=false;}
+  }
+}
+byId("public-send").addEventListener("click",()=>sendPublic(localAIEnabled));
+byId("public-search").addEventListener("click",()=>sendPublic(false));
+byId("public-new-chat").addEventListener("click",clearPublicChat);
+byId("public-message").addEventListener("keydown",event=>{if(event.key==="Enter" && !event.shiftKey && !event.isComposing){event.preventDefault();sendPublic(localAIEnabled);}});
 
 function currentSettings() {
   settingsFromForm();
@@ -208,15 +303,15 @@ byId("remote-unlock").addEventListener("click", async () => {
     await healthCheck(token);
     sessionStorage.setItem(REMOTE_TOKEN_KEY, token);
     byId("remote-token").value = "";
-    showVaultUnlock();
-    setStatus("vault-status", "ยืนยันการเข้าใช้ระยะไกลแล้ว");
+    accessReady = true;
+    showPublicChat();
   } catch (error) {
     setStatus("remote-status", error.message, true);
   }
 });
 
 async function unlockAction(importFile=null) {
-  const buttons=[byId("unlock-button"),byId("vault-restore")];
+  const buttons=[byId("unlock-button"),byId("vault-restore"),byId("back-public-chat"),byId("vault-remote-logout")];
   if (buttons.some(b=>b.disabled)) return;
   buttons.forEach(b=>b.disabled=true);
   try {
@@ -227,6 +322,9 @@ async function unlockAction(importFile=null) {
   } finally {buttons.forEach(b=>b.disabled=false);}
 }
 byId("unlock-button").addEventListener("click",()=>unlockAction());
+byId("vault-passphrase").addEventListener("keydown",event=>{
+  if (event.key==="Enter") {event.preventDefault();unlockAction();}
+});
 byId("vault-restore").addEventListener("click",()=>{
   const file=byId("vault-restore-file").files[0];
   if (!file) {setStatus("vault-status","Choose an encrypted GOD backup.",true);return;}
@@ -276,17 +374,26 @@ function clearVaultView() {
 
 byId("lock-button").addEventListener("click", () => {
   clearVaultView();
-  byId("vault-lock").classList.remove("hidden");
-  setStatus("vault-status", "ห้องเก็บคีย์ถูกล็อกแล้ว");
+  showPublicChat();
+  setStatus("public-status", "ห้องเก็บคีย์ถูกล็อกแล้ว");
 });
 
-byId("remote-logout").addEventListener("click", () => {
+function logoutRemote() {
+  if (!remoteAuthRequired) return;
+  accessReady = false;
   sessionStorage.removeItem(REMOTE_TOKEN_KEY);
   clearVaultView();
+  clearPublicChat();
+  byId("public-chat").classList.add("hidden");
   byId("vault-lock").classList.add("hidden");
+  byId("vault-passphrase").value = "";
+  byId("vault-restore-file").value = "";
   byId("remote-access").classList.remove("hidden");
   byId("remote-token").value = "";
-});
+  setStatus("remote-status", "ออกจากระบบแล้ว");
+}
+for (const id of ["remote-logout","public-remote-logout","vault-remote-logout"])
+  byId(id).addEventListener("click", logoutRemote);
 
 byId("connect-github").addEventListener("click", async (event) => {
   const button = event.currentTarget;
