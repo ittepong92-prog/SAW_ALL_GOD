@@ -1,0 +1,3 @@
+## GOD Awakening P0
+
+Safe release subset of PR #17. Existing dashboard, browser vault and manually initiated model calls are unchanged. Unlock the existing vault and click GOD Audit. Uses the existing GitHub PAT, fixes the repository to SAW_ALL_GOD, pins main to a commit, verifies Git blob hashes and records metadata only. No Model API calls or new write capabilities. The local mission ledger is not a provider-wide spend cap; existing manual model calls are outside it. Paid autonomous adapters, Drive access, chat changes and cloud vault synchronization are excluded pending security and budget review. Stop future missions using saw-mission stop with the default state file.

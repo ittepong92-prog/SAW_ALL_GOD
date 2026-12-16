@@ -102,7 +102,9 @@ class GitHubClient:
 
     def read_file(self, owner: str, repo: str, path: str, ref: str | None = None) -> tuple[str, str]:
         result = self.get_file(owner, repo, path, ref)
-        if not result or result.get("type") != "file" or result.get("encoding") != "base64":
+        if result is None:
+            raise GitHubError("The requested file is missing", 404)
+        if result.get("type") != "file" or result.get("encoding") != "base64":
             raise GitHubError("The requested path is missing, is not a file, or is too large for the Contents API")
         content = base64.b64decode(result["content"], validate=False).decode("utf-8")
         return content, result["sha"]
@@ -132,3 +134,45 @@ class GitHubClient:
             f"{self.repo_path(owner, repo)}/pulls",
             {"title": title, "body": body, "head": head, "base": base},
         )
+
+class PublicGitHubClient(GitHubClient):
+    """Anonymous GET-only adapter for the single public GOD repository."""
+    BASE = "/repos/ittepong92-prog/SAW_ALL_GOD"
+
+    def __init__(self):
+        # Never load an environment token or inherit authenticated dispatch.
+        pass
+
+    def request(self, method, path, payload=None):
+        from urllib.parse import urlsplit, unquote
+        if method != "GET" or payload is not None or not isinstance(path,str):
+            raise GitHubError("Public adapter is read-only")
+        if not path.startswith(self.BASE + "/"):
+            raise GitHubError("Public adapter repository scope denied")
+        parsed=urlsplit(path)
+        tail=parsed.path[len(self.BASE):]
+        allowed=(tail=="/git/ref/heads/main" and not parsed.query)
+        allowed=allowed or bool(re.fullmatch(r"/git/trees/[a-f0-9]{40}",tail) and parsed.query=="recursive=1")
+        if tail.startswith("/contents/") and re.fullmatch(r"ref=[a-f0-9]{40}",parsed.query):
+            try:
+                validate_repo_path(unquote(tail[len("/contents/"):]))
+            except ValueError:
+                raise GitHubError("Invalid public file path") from None
+            allowed=True
+        if not allowed or parsed.fragment or parsed.netloc or parsed.scheme:
+            raise GitHubError("Public adapter operation denied")
+        req=Request(API_URL+path,method="GET",headers={
+            "Accept":"application/vnd.github+json","User-Agent":"SAW_ALL_GOD/0.1",
+            "X-GitHub-Api-Version":"2022-11-28"})
+        try:
+            with URL_OPENER.open(req,timeout=20) as response:
+                raw=response.read(2000001)
+        except HTTPError as exc:
+            status=exc.code
+            exc.close()
+            raise GitHubError("Public GitHub request denied or unavailable",status) from None
+        except (TimeoutError,URLError):
+            raise GitHubError("Public GitHub request unavailable") from None
+        if len(raw)>2000000:
+            raise GitHubError("Public GitHub response exceeds limit")
+        return json.loads(raw)
