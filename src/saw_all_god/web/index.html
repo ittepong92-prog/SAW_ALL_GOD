@@ -38,6 +38,12 @@
         <button id="public-remote-logout" class="button secondary hidden" type="button">ออกจากระบบระยะไกล</button>
       </div>
       <p id="public-mode-description" class="muted">ค้นข้อมูลสาธารณะของ SAW_ALL_GOD ได้ทันที ไม่ต้องใช้คีย์ ไม่เรียก AI และไม่แก้ไขรีโพ</p>
+      <label for="public-ai-mode">โหมด AI</label>
+      <select id="public-ai-mode">
+        <option value="openai" disabled>OpenAI GPT — มีค่า API</option>
+        <option value="local" disabled>Local AI — ฟรี</option>
+        <option value="off" selected>ปิด AI — ค้นไฟล์ฟรี</option>
+      </select>
       <div id="public-log" class="answer hidden" aria-live="polite"></div>
       <label for="public-message" id="public-message-label">ข้อความค้นหา</label>
       <textarea id="public-message" rows="4" maxlength="4000" placeholder="เช่น README หรือโครงสร้างโปรเจกต์"></textarea>

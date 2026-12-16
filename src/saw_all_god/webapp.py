@@ -19,6 +19,7 @@ from .chat import discover, validate_message, safe_entry
 from .coding import generate, parse_proposal, allowed_proposal_path
 from .owner_overview import overview
 from .local_ai import local_reply, validate_messages
+from .managed_openai import managed_reply
 
 
 MAX_REQUEST_BYTES = 300_000
@@ -114,6 +115,8 @@ class AgentHandler(BaseHTTPRequestHandler):
             health = {"status": "ok", "remote_auth_required": getattr(self.server, "remote_access", False)}
             if self._local_ai_enabled():
                 health["local_ai_enabled"] = True
+            if self._managed_openai_enabled():
+                health["managed_openai_enabled"] = True
             _response_json(self, 200, health)
             return
         static_files = {
@@ -160,6 +163,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                 result = self._overview(payload)
             elif route == "/api/chat/local":
                 result = self._chat_local(payload)
+            elif route == "/api/chat/openai":
+                result = self._chat_openai(payload)
             elif route == "/api/chat/model":
                 result = self._chat_model(payload)
             elif route == "/api/chat/propose":
@@ -257,6 +262,30 @@ class AgentHandler(BaseHTTPRequestHandler):
                 return {"state": "succeeded", "answer": answer}
         except (sqlite3.Error, OSError):
             raise ValueError("Mission state unavailable; local AI stopped") from None
+
+    def _managed_openai_enabled(self):
+        key = getattr(self.server, "managed_openai_key", None)
+        return isinstance(key, str) and bool(key.strip()) and len(key) <= 10000
+
+    def _chat_openai(self, payload):
+        if not self._managed_openai_enabled():
+            raise ValueError("OpenAI is not configured on this server")
+        if not self.headers.get("Origin") or not self._allowed_origin():
+            raise ValueError("An authorized same-origin browser is required")
+        if set(payload) != {"approved", "messages", "request_id"} or payload["approved"] is not True:
+            raise ValueError("Explicit OpenAI request required")
+        request_id = required_text(payload, "request_id", 50)
+        if not re.fullmatch(r"[a-zA-Z0-9-]{1,50}", request_id):
+            raise ValueError("Invalid request ID")
+        messages = payload["messages"]
+        validate_messages(messages)
+        path = getattr(self.server, "mission_state_path", Path.home()/".god-private"/"mission.sqlite")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            with MissionStore(path) as store:
+                return managed_reply(store, request_id, messages, self.server.managed_openai_key)
+        except (sqlite3.Error, OSError):
+            raise ValueError("Mission state unavailable; OpenAI stopped") from None
 
     def _chat_model(self, payload: dict) -> dict:
         if payload.get("approved") is not True:
@@ -423,7 +452,12 @@ def main() -> None:
     )
     parser.add_argument("--local-ai", action="store_true",
                         help="enable installed qwen3:4b conversational model on this computer only")
+    parser.add_argument("--openai", action="store_true",
+                        help="enable paid chat using server environment OPENAI_API_KEY")
     args = parser.parse_args()
+    managed_key = os.environ.get("OPENAI_API_KEY", "") if args.openai else ""
+    if args.openai and (not managed_key.strip() or len(managed_key)>10000):
+        parser.error("--openai requires a configured server OPENAI_API_KEY")
     if args.local_ai and args.remote:
         parser.error("--local-ai is restricted to localhost")
     if not 1024 <= args.port <= 65535:
@@ -439,6 +473,7 @@ def main() -> None:
     server.daemon_threads = True
     server.remote_access = args.remote
     server.local_ai_enabled = args.local_ai
+    server.managed_openai_key = managed_key
     server.access_token = access_token
     print(f"SAW_ALL_GOD is listening at http://{host}:{args.port} (remote access: {args.remote})")
     try:
