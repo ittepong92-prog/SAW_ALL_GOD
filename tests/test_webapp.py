@@ -30,7 +30,9 @@ class WebAppTests(unittest.TestCase):
             body = response.read().decode()
             self.assertEqual(response.status, 200)
             self.assertIn("Content-Security-Policy", response.headers)
-            self.assertIn("ผู้ช่วยดูแล GitHub", body)
+            self.assertIn("วันนี้ให้ GOD ช่วยอะไร?", body)
+            self.assertIn('id="chat-message"', body)
+            self.assertIn('id="chat-model"', body)
 
     def test_health_endpoint(self):
         with urlopen(f"{self.base_url}/api/health") as response:
