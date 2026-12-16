@@ -9,6 +9,7 @@ const downloads=path.join(tmp,"downloads");
 fs.mkdirSync(downloads);
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 let server,edge,browserWs,tabWs;
+const liveLocalAI=process.env.GOD_SMOKE_LOCAL_AI==="1";
 async function wait(fn,label,ms=20000){
   const stop=Date.now()+ms;
   while(Date.now()<stop){try{const r=await fn();if(r)return r;}catch{}await delay(150);}
@@ -32,8 +33,8 @@ async function connect(url){
   })};
 }
 (async()=>{
-  const py='from http.server import ThreadingHTTPServer; from pathlib import Path; import sys; from saw_all_god.webapp import AgentHandler; s=ThreadingHTTPServer(("127.0.0.1",0),AgentHandler); s.mission_state_path=Path(sys.argv[1])/"test.sqlite"; print(s.server_port,flush=True); s.serve_forever()';
-  server=spawn("python",["-u","-c",py,tmp],{env:{...process.env,PYTHONPATH:path.join(process.cwd(),"src")},windowsHide:true});
+  const py='from http.server import ThreadingHTTPServer; from pathlib import Path; import sys; from saw_all_god.webapp import AgentHandler; s=ThreadingHTTPServer(("127.0.0.1",0),AgentHandler); s.mission_state_path=Path(sys.argv[1])/"test.sqlite"; s.local_ai_enabled=sys.argv[2]=="1"; print(s.server_port,flush=True); s.serve_forever()';
+  server=spawn("python",["-u","-c",py,tmp,liveLocalAI?"1":"0"],{env:{...process.env,PYTHONPATH:path.join(process.cwd(),"src")},windowsHide:true});
   let output="";
   server.stdout.on("data",b=>output+=b.toString());
   const port=await wait(()=>/^\d+\s*$/.test(output.trim())&&Number(output.trim()),"isolated app");
@@ -60,8 +61,16 @@ async function connect(url){
     await wait(()=>evaluate('!document.getElementById("vault-lock").classList.contains("hidden") && document.getElementById("public-chat").classList.contains("hidden")'),"vault on demand");
   };
   await publicReady();
+  if(liveLocalAI){
+    assert.equal(await evaluate('document.getElementById("public-send").textContent'),"ส่งข้อความ");
+    await evaluate('document.getElementById("public-message").value="สวัสดี คุณชื่ออะไร ตอบสั้น ๆ";document.getElementById("public-send").click();true');
+    await wait(()=>evaluate('document.getElementById("public-status").textContent.includes("succeeded") && document.getElementById("public-log").textContent.includes("GOD:")'),"real local model through browser",120000);
+    console.log("LIVE_LOCAL_AI=PASS: "+await evaluate('document.getElementById("public-log").textContent'));
+    await evaluate('document.getElementById("public-new-chat").click();true');
+    assert.equal(await evaluate('document.getElementById("public-log").textContent'),"");
+  }
   // Stub only the public search in this synthetic browser profile; assert no key or provider request.
-  await evaluate(`(()=>{const original=window.fetch;window.fetch=async(input,opts)=>{if(input==="/api/chat"){const data=JSON.parse(opts.body);if(JSON.stringify(data)!==JSON.stringify({approved:true,message:"README"}))throw Error("Unexpected credentials or payload");return new Response(JSON.stringify({state:"succeeded",answer:"Synthetic public result",model_calls:0}),{status:200,headers:{"Content-Type":"application/json"}})}return original(input,opts)};document.getElementById("public-message").value="README";document.getElementById("public-send").click();return true})()`);
+  await evaluate(`(()=>{const original=window.fetch;window.fetch=async(input,opts)=>{if(input==="/api/chat"){const data=JSON.parse(opts.body);if(JSON.stringify(data)!==JSON.stringify({approved:true,message:"README"}))throw Error("Unexpected credentials or payload");return new Response(JSON.stringify({state:"succeeded",answer:"Synthetic public result",model_calls:0}),{status:200,headers:{"Content-Type":"application/json"}})}return original(input,opts)};document.getElementById("public-message").value="README";document.getElementById(document.getElementById("public-search").classList.contains("hidden")?"public-send":"public-search").click();return true})()`);
   await wait(()=>evaluate('document.getElementById("public-log").textContent.includes("Synthetic public result")'),"keyless read-only result");
   await openVault();
   const unlock='document.getElementById("vault-passphrase").value="synthetic-test-passphrase-123";document.getElementById("unlock-button").click();true';
