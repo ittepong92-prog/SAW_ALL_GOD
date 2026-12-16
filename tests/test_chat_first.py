@@ -65,6 +65,23 @@ class ChatTests(unittest.TestCase):
         self.assertIn('id="github-token"',page)
 
 
+    def test_easy_mode_public_chat_before_vault(self):
+        with urlopen(self.url) as response:
+            page = response.read().decode()
+        self.assertIn('id="public-chat" class="panel hidden"',page)
+        self.assertIn('id="public-message"',page)
+        self.assertIn('id="public-send"',page)
+        self.assertIn('id="open-vault"',page)
+        self.assertIn('id="vault-lock" class="panel lock-panel hidden"',page)
+
+    def test_public_chat_without_credentials(self):
+        with patch("saw_all_god.webapp.PublicGitHubClient") as public, \
+             patch("saw_all_god.webapp.discover", return_value={"state":"succeeded","answer":"Public result","model_calls":0}) as discover:
+            result = self.post(approved=True, message="README")
+            self.assertEqual(result["model_calls"],0)
+            self.assertEqual(result["answer"],"Public result")
+            discover.assert_called_once_with(public.return_value,"README")
+
     def test_explicit_other_repo_denied(self):
         with patch("saw_all_god.webapp.GitHubClient") as factory:
             with self.assertRaises(HTTPError) as error:
