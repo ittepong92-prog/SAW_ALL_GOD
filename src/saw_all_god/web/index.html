@@ -13,9 +13,9 @@
   <main class="shell">
     <header class="topbar">
       <div>
-        <p class="eyebrow">SAW_ALL_GOD · LOCAL AGENT</p>
-        <h1>ผู้ช่วยดูแล GitHub</h1>
-        <p class="muted">ถามเกี่ยวกับโค้ด เชื่อมต่อ GitHub และเสนอการแก้ไขผ่าน Pull Request</p>
+        <p class="eyebrow">GOD</p>
+        <h1>วันนี้ให้ GOD ช่วยอะไร?</h1>
+        <p class="muted">พิมพ์สิ่งที่ต้องการเป็นภาษาไทย ไม่ต้องเขียนโค้ด</p>
       </div>
       <span class="local-badge"><span class="dot"></span><span id="access-label">ทำงานบนเครื่องนี้</span></span>
     </header>
@@ -56,15 +56,20 @@
             <button id="lock-button" class="button secondary">ล็อก</button>
           </div>
         </div>
-        <p class="muted">SAW_ALL_GOD only. Review code before opening a PR. No automatic merge.</p>
+        <p class="muted">ทำงานเฉพาะ SAW_ALL_GOD และขออนุมัติก่อนส่งงานแก้ไข</p>
         <div id="chat-log" class="answer" aria-live="polite"></div>
         <label for="chat-message">ข้อความถึง GOD</label>
-        <textarea id="chat-message" rows="4" maxlength="4000" placeholder="เช่น ตรวจโครงสร้างโครงการ หรือค้นหาไฟล์เกี่ยวกับโมเดล"></textarea>
-        <div class="actions">
-          <button id="chat-model" class="button primary" type="button">ส่งให้ GOD (AI)</button>
-          <button id="chat-code" class="button secondary" type="button">ร่างแก้โค้ด</button>
-          <button id="chat-send" class="button secondary" type="button">ค้นหาอย่างเดียว</button>
+        <textarea id="chat-message" rows="4" maxlength="4000" placeholder="ถามหรือสั่งงาน GOD ได้เลย…"></textarea>
+        <div class="actions chat-actions">
+          <button id="chat-model" class="button primary" type="button">ส่งข้อความ</button>
         </div>
+        <details class="chat-modes">
+          <summary>เลือกโหมดทำงาน</summary>
+          <div class="actions">
+            <button id="chat-code" class="button secondary" type="button">ช่วยแก้ไขโค้ด</button>
+            <button id="chat-send" class="button secondary" type="button">ค้นหาข้อมูล (ไม่ใช้ AI)</button>
+          </div>
+        </details>
         <p class="muted">AI: GPT-5.4 mini · กันงบ $0.10 ต่อคำขอ · วงเงินสะสมใน ledger $2 · ไม่มีการเรียกซ้ำอัตโนมัติ</p>
         <section id="chat-proposal" class="hidden" aria-label="ตรวจสอบร่างก่อนสร้าง PR">
           <h3>ตรวจสอบโค้ดที่ GOD เสนอ</h3>
