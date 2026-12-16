@@ -20,6 +20,8 @@
       <span class="local-badge"><span class="dot"></span><span id="access-label">ทำงานบนเครื่องนี้</span></span>
     </header>
 
+    <p id="startup-status" class="status" role="status">กำลังตรวจการเชื่อมต่อ GOD…</p>
+
     <section id="remote-access" class="panel lock-panel hidden">
       <p class="eyebrow">PRIVATE REMOTE ACCESS</p>
       <h2>ยืนยันการเข้าใช้</h2>
@@ -30,20 +32,43 @@
       <p id="remote-status" class="status" role="status"></p>
     </section>
 
-    <section id="vault-lock" class="panel lock-panel">
+    <section id="public-chat" class="panel hidden">
+      <div class="panel-heading">
+        <div><p class="eyebrow">GOD EASY MODE</p><h2>เริ่มใช้งานได้เลย</h2></div>
+        <button id="public-remote-logout" class="button secondary hidden" type="button">ออกจากระบบระยะไกล</button>
+      </div>
+      <p id="public-mode-description" class="muted">ค้นข้อมูลสาธารณะของ SAW_ALL_GOD ได้ทันที ไม่ต้องใช้คีย์ ไม่เรียก AI และไม่แก้ไขรีโพ</p>
+      <div id="public-log" class="answer hidden" aria-live="polite"></div>
+      <label for="public-message" id="public-message-label">ข้อความค้นหา</label>
+      <textarea id="public-message" rows="4" maxlength="4000" placeholder="เช่น README หรือโครงสร้างโปรเจกต์"></textarea>
+      <div class="actions chat-actions">
+        <button id="public-send" class="button primary" type="button">ค้นข้อมูล (ฟรี)</button>
+        <button id="public-search" class="button secondary hidden" type="button">ค้นไฟล์ GOD</button>
+        <button id="public-new-chat" class="button secondary hidden" type="button">แชทใหม่</button>
+        <button id="open-vault" class="button secondary" type="button">ตั้งค่า AI เพิ่มเติม / GitHub</button>
+      </div>
+      <p class="muted">หากเคยบันทึกคีย์ไว้ ให้ปลดล็อกห้องเก็บคีย์ครั้งเดียวต่อเซสชัน ไม่ต้องกรอกคีย์ซ้ำ</p>
+      <p id="public-status" class="status" role="status"></p>
+    </section>
+
+    <section id="vault-lock" class="panel lock-panel hidden">
       <div class="panel-heading">
         <div><p class="eyebrow">ENCRYPTED VAULT</p><h2>ปลดล็อกหรือตั้งค่าห้องเก็บคีย์</h2></div>
       </div>
       <p class="muted">คีย์และประวัติจะถูกเข้ารหัสในเบราว์เซอร์ด้วยรหัสผ่านนี้ก่อนบันทึกลงเครื่อง ไม่ส่งรหัสผ่านห้องเก็บคีย์ไปที่เซิร์ฟเวอร์</p>
       <label for="vault-passphrase">รหัสผ่านห้องเก็บคีย์ (อย่างน้อย 12 ตัวอักษร)</label>
       <input id="vault-passphrase" type="password" autocomplete="current-password" minlength="12" placeholder="ตั้งรหัสผ่านยาวและไม่ซ้ำ">
-      <button id="unlock-button" class="button primary">ปลดล็อก / สร้างห้องเก็บคีย์</button>
+      <div class="actions">
+        <button id="unlock-button" class="button primary" type="button">ปลดล็อก / สร้างห้องเก็บคีย์</button>
+        <button id="back-public-chat" class="button secondary" type="button">กลับไปค้นข้อมูลฟรี</button>
+        <button id="vault-remote-logout" class="button secondary hidden" type="button">ออกจากระบบระยะไกล</button>
+      </div>
       <details><summary>กู้คืนห้องเก็บคีย์จากไฟล์สำรอง</summary>
         <p class="muted">เลือกไฟล์เข้ารหัส และใส่รหัสผ่านเดิมก่อนกู้คืน ใช้ได้เฉพาะเบราว์เซอร์ที่ยังไม่มี Vault เพื่อป้องกันข้อมูลสูญหาย</p>
         <input id="vault-restore-file" type="file" accept=".json,application/json">
         <button id="vault-restore" class="button secondary" type="button">กู้คืน Vault</button>
       </details>
-      <p id="vault-status" class="status" role="status">เริ่มต้นด้วยการตั้งรหัสผ่านห้องเก็บคีย์</p>
+      <p id="vault-status" class="status" role="status">ตั้งรหัสครั้งแรก หรือใช้รหัสเดิมหากเคยตั้งแล้ว</p>
       <p class="warning">ถ้าลืมรหัสผ่าน จะกู้คืนคีย์ที่เข้ารหัสไว้ไม่ได้ อย่าใช้เครื่องที่ผู้อื่นเข้าถึงโปรไฟล์เบราว์เซอร์ของคุณได้</p>
     </section>
 
@@ -104,7 +129,7 @@
           <div>
             <label for="github-token">GitHub Fine-grained PAT</label>
             <input id="github-token" type="password" autocomplete="off" placeholder="github_pat_…">
-            <small>กำหนดสิทธิ์เฉพาะรีโพที่ต้องใช้ เช่น Contents และ Pull requests</small>
+            <small>ไม่จำเป็นสำหรับการอ่านรีโพสาธารณะ ใช้เฉพาะเมื่อจำเป็นและจำกัดสิทธิ์</small>
           </div>
           <div>
             <label for="model-base-url">Model API Base URL</label>
@@ -118,6 +143,7 @@
           <div>
             <label for="model-key">Model API Key</label>
             <input id="model-key" type="password" autocomplete="off" placeholder="ใส่คีย์ผู้ให้บริการโมเดล">
+            <small>บันทึกแบบเข้ารหัสครั้งเดียว ไม่ต้องกรอกซ้ำเมื่อปลดล็อกห้องเก็บคีย์เดิม</small>
           </div>
         </div>
         <div class="actions">

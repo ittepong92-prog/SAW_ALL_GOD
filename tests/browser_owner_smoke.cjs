@@ -9,6 +9,7 @@ const downloads=path.join(tmp,"downloads");
 fs.mkdirSync(downloads);
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 let server,edge,browserWs,tabWs;
+const liveLocalAI=process.env.GOD_SMOKE_LOCAL_AI==="1";
 async function wait(fn,label,ms=20000){
   const stop=Date.now()+ms;
   while(Date.now()<stop){try{const r=await fn();if(r)return r;}catch{}await delay(150);}
@@ -32,8 +33,8 @@ async function connect(url){
   })};
 }
 (async()=>{
-  const py='from http.server import ThreadingHTTPServer; from pathlib import Path; import sys; from saw_all_god.webapp import AgentHandler; s=ThreadingHTTPServer(("127.0.0.1",0),AgentHandler); s.mission_state_path=Path(sys.argv[1])/"test.sqlite"; print(s.server_port,flush=True); s.serve_forever()';
-  server=spawn("python",["-u","-c",py,tmp],{env:{...process.env,PYTHONPATH:path.join(process.cwd(),"src")},windowsHide:true});
+  const py='from http.server import ThreadingHTTPServer; from pathlib import Path; import sys; from saw_all_god.webapp import AgentHandler; s=ThreadingHTTPServer(("127.0.0.1",0),AgentHandler); s.mission_state_path=Path(sys.argv[1])/"test.sqlite"; s.local_ai_enabled=sys.argv[2]=="1"; print(s.server_port,flush=True); s.serve_forever()';
+  server=spawn("python",["-u","-c",py,tmp,liveLocalAI?"1":"0"],{env:{...process.env,PYTHONPATH:path.join(process.cwd(),"src")},windowsHide:true});
   let output="";
   server.stdout.on("data",b=>output+=b.toString());
   const port=await wait(()=>/^\d+\s*$/.test(output.trim())&&Number(output.trim()),"isolated app");
@@ -53,7 +54,25 @@ async function connect(url){
     return r.result.value;
   };
   await tabWs.call("Page.navigate",{url:"http://127.0.0.1:"+port+"/"});
-  await wait(()=>evaluate('document.readyState==="complete" && !!document.getElementById("unlock-button")'),"app ready");
+  const publicReady=()=>wait(()=>evaluate('document.readyState==="complete" && !document.getElementById("public-chat").classList.contains("hidden") && document.getElementById("vault-lock").classList.contains("hidden") && document.getElementById("dashboard").classList.contains("hidden")'),"keyless start");
+  const openVault=async()=>{
+    await publicReady();
+    await evaluate('document.getElementById("open-vault").click();true');
+    await wait(()=>evaluate('!document.getElementById("vault-lock").classList.contains("hidden") && document.getElementById("public-chat").classList.contains("hidden")'),"vault on demand");
+  };
+  await publicReady();
+  if(liveLocalAI){
+    assert.equal(await evaluate('document.getElementById("public-send").textContent'),"ส่งข้อความ");
+    await evaluate('document.getElementById("public-message").value="สวัสดี คุณชื่ออะไร ตอบสั้น ๆ";document.getElementById("public-send").click();true');
+    await wait(()=>evaluate('document.getElementById("public-status").textContent.includes("succeeded") && document.getElementById("public-log").textContent.includes("GOD:")'),"real local model through browser",120000);
+    console.log("LIVE_LOCAL_AI=PASS: "+await evaluate('document.getElementById("public-log").textContent'));
+    await evaluate('document.getElementById("public-new-chat").click();true');
+    assert.equal(await evaluate('document.getElementById("public-log").textContent'),"");
+  }
+  // Stub only the public search in this synthetic browser profile; assert no key or provider request.
+  await evaluate(`(()=>{const original=window.fetch;window.fetch=async(input,opts)=>{if(input==="/api/chat"){const data=JSON.parse(opts.body);if(JSON.stringify(data)!==JSON.stringify({approved:true,message:"README"}))throw Error("Unexpected credentials or payload");return new Response(JSON.stringify({state:"succeeded",answer:"Synthetic public result",model_calls:0}),{status:200,headers:{"Content-Type":"application/json"}})}return original(input,opts)};document.getElementById("public-message").value="README";document.getElementById(document.getElementById("public-search").classList.contains("hidden")?"public-send":"public-search").click();return true})()`);
+  await wait(()=>evaluate('document.getElementById("public-log").textContent.includes("Synthetic public result")'),"keyless read-only result");
+  await openVault();
   const unlock='document.getElementById("vault-passphrase").value="synthetic-test-passphrase-123";document.getElementById("unlock-button").click();true';
   await evaluate(unlock);
   await wait(()=>evaluate('!document.getElementById("dashboard").classList.contains("hidden")'),"vault unlock");
@@ -67,7 +86,7 @@ async function connect(url){
   assert.deepEqual(Object.keys(backup).sort(),["ciphertext","iv","salt","version"]);
   assert.equal(backup.version,1);
   await tabWs.call("Page.reload",{ignoreCache:true});
-  await wait(()=>evaluate('document.readyState==="complete" && !document.getElementById("vault-lock").classList.contains("hidden")'),"reload locked");
+  await openVault();
   await evaluate(unlock);
   await wait(()=>evaluate('!document.getElementById("dashboard").classList.contains("hidden") && document.getElementById("model-name").value==="synthetic-test-model"'),"saved setting survives reload");
   await tabWs.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:2,mobile:true});
@@ -81,7 +100,7 @@ async function connect(url){
   tabWs=await connect(secondInfo.webSocketDebuggerUrl);
   await tabWs.call("Runtime.enable");
   await tabWs.call("Page.enable");
-  await wait(()=>evaluate('document.readyState==="complete" && !!document.getElementById("unlock-button")'),"second tab ready");
+  await openVault();
   await evaluate(unlock);
   await wait(()=>evaluate('!document.getElementById("dashboard").classList.contains("hidden")'),"second vault unlock");
   const second=tabWs;
@@ -102,7 +121,7 @@ async function connect(url){
   tabWs=await connect(freshInfo.webSocketDebuggerUrl);
   await tabWs.call("Runtime.enable");
   await tabWs.call("Page.enable");
-  await wait(()=>evaluate('document.readyState==="complete" && !!document.getElementById("vault-restore-file")'),"restore ready");
+  await openVault();
   await tabWs.call("DOM.enable");
   const dom=await tabWs.call("DOM.getDocument");
   const input=await tabWs.call("DOM.querySelector",{nodeId:dom.root.nodeId,selector:"#vault-restore-file"});
@@ -112,13 +131,15 @@ async function connect(url){
   await evaluate('document.getElementById("vault-passphrase").value="synthetic-test-passphrase-123";document.getElementById("vault-restore").click();true');
   await wait(()=>evaluate('!document.getElementById("dashboard").classList.contains("hidden") && document.getElementById("model-name").value==="synthetic-test-model"'),"authenticated backup restore");
   await evaluate('document.getElementById("lock-button").click();true');
+  await publicReady();
+  await openVault();
   const dom2=await tabWs.call("DOM.getDocument");
   const input2=await tabWs.call("DOM.querySelector",{nodeId:dom2.root.nodeId,selector:"#vault-restore-file"});
   await tabWs.call("DOM.setFileInputFiles",{nodeId:input2.nodeId,files:[path.join(downloads,file)]});
   await evaluate('document.getElementById("vault-passphrase").value="synthetic-test-passphrase-123";document.getElementById("vault-restore").click();true');
   await wait(()=>evaluate('document.getElementById("vault-status").textContent.includes("Existing data was not changed")'),"existing vault overwrite denied");
   assert.deepEqual(tabWs.errors,[]);
-  console.log("BROWSER_SMOKE=PASS: synthetic unlock, save, backup, reload, overview, mobile layout, stale-write denial, wrong-passphrase denial, restore, existing-vault protection, no JS exceptions");
+  console.log("BROWSER_SMOKE=PASS: keyless public start and synthetic lookup, on-demand unlock, save, backup, reload, overview, mobile layout, stale-write denial, wrong-passphrase denial, restore, lock returns to keyless mode, existing-vault protection, no JS exceptions");
 })().catch(e=>{console.error("BROWSER_SMOKE=FAIL: "+e.message);process.exitCode=1;}).finally(async()=>{
   if(browserWs){try{await browserWs.call("Browser.close");}catch{}browserWs.ws.close();}
   if(tabWs)tabWs.ws.close();

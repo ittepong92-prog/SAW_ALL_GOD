@@ -18,6 +18,7 @@ from .mission import MissionStore, REPOSITORY
 from .chat import discover, validate_message, safe_entry
 from .coding import generate, parse_proposal, allowed_proposal_path
 from .owner_overview import overview
+from .local_ai import local_reply, validate_messages
 
 
 MAX_REQUEST_BYTES = 300_000
@@ -110,7 +111,10 @@ class AgentHandler(BaseHTTPRequestHandler):
             if not self._authorized():
                 _response_json(self, 401, {"remote_auth_required": True, "error": "Enter the remote access token"})
                 return
-            _response_json(self, 200, {"status": "ok", "remote_auth_required": getattr(self.server, "remote_access", False)})
+            health = {"status": "ok", "remote_auth_required": getattr(self.server, "remote_access", False)}
+            if self._local_ai_enabled():
+                health["local_ai_enabled"] = True
+            _response_json(self, 200, health)
             return
         static_files = {
             "/": ("index.html", "text/html; charset=utf-8"),
@@ -154,6 +158,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                 raise ValueError("Use the bounded GOD chat instead of the legacy model route")
             elif route == "/api/owner/overview":
                 result = self._overview(payload)
+            elif route == "/api/chat/local":
+                result = self._chat_local(payload)
             elif route == "/api/chat/model":
                 result = self._chat_model(payload)
             elif route == "/api/chat/propose":
@@ -227,6 +233,30 @@ class AgentHandler(BaseHTTPRequestHandler):
                 return overview(store)
         except (sqlite3.Error,OSError):
             raise ValueError("Mission state unavailable") from None
+
+    def _local_ai_enabled(self):
+        return bool(getattr(self.server, "local_ai_enabled", False)
+                    and not getattr(self.server, "remote_access", False))
+
+    def _chat_local(self, payload):
+        if not self._local_ai_enabled():
+            raise ValueError("Local AI is not enabled on this server")
+        if set(payload) != {"approved", "messages"} or payload["approved"] is not True:
+            raise ValueError("Explicit local AI request required")
+        messages = payload["messages"]
+        validate_messages(messages)
+        path = getattr(self.server, "mission_state_path", Path.home()/".god-private"/"mission.sqlite")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            with MissionStore(path) as store:
+                if store.is_stopped():
+                    return {"state": "blocked", "answer": "Owner stopped missions"}
+                answer = local_reply(messages)
+                if store.is_stopped():
+                    return {"state": "blocked", "answer": "Owner stopped missions"}
+                return {"state": "succeeded", "answer": answer}
+        except (sqlite3.Error, OSError):
+            raise ValueError("Mission state unavailable; local AI stopped") from None
 
     def _chat_model(self, payload: dict) -> dict:
         if payload.get("approved") is not True:
@@ -391,7 +421,11 @@ def main() -> None:
         action="store_true",
         help="bind to all interfaces for a private GitHub Codespaces forwarded port",
     )
+    parser.add_argument("--local-ai", action="store_true",
+                        help="enable installed qwen3:4b conversational model on this computer only")
     args = parser.parse_args()
+    if args.local_ai and args.remote:
+        parser.error("--local-ai is restricted to localhost")
     if not 1024 <= args.port <= 65535:
         parser.error("--port must be between 1024 and 65535")
     access_token = None
@@ -404,6 +438,7 @@ def main() -> None:
     server = ThreadingHTTPServer((host, args.port), AgentHandler)
     server.daemon_threads = True
     server.remote_access = args.remote
+    server.local_ai_enabled = args.local_ai
     server.access_token = access_token
     print(f"SAW_ALL_GOD is listening at http://{host}:{args.port} (remote access: {args.remote})")
     try:
