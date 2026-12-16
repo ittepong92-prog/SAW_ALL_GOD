@@ -40,12 +40,14 @@ def local_reply(messages):
     try:
         prompt = {"role": "system", "content": (
             "You are GOD, a local conversational assistant. Answer directly in the user's language. "
-            "Do not reveal internal reasoning. You have no tools, live repository access or ability "
+            "Return a JSON object with answer containing only the final answer, not reasoning. You have no tools, live repository access or ability "
             "to execute actions. Do not claim to have performed them. /no_think")}
         conversation = [dict(item) for item in messages]
         conversation[-1]["content"] += "\n/no_think"
         body = json.dumps({"model": MODEL, "messages": [prompt, *conversation],
                            "stream": False, "think": False,
+                           "format": {"type": "object", "properties": {"answer": {"type": "string"}},
+                                      "required": ["answer"], "additionalProperties": False},
                            "options": {"num_predict": 512, "num_ctx": 4096}}).encode("utf-8")
         request = Request(ENDPOINT, data=body, headers={"Content-Type": "application/json"})
         opener = build_opener(ProxyHandler({}), NoRedirect())
@@ -57,13 +59,11 @@ def local_reply(messages):
             data = json.loads(raw)
             if data.get("model") != MODEL or data.get("done") is not True:
                 raise ValueError("incomplete response")
-            answer = data["message"]["content"]
-            if not isinstance(answer, str):
-                raise ValueError("invalid answer")
-            # Some older Qwen templates place reasoning in tagged content.
-            if "</think>" in answer:
-                answer = answer.rsplit("</think>", 1)[1]
-            if "<think>" in answer or not answer.strip():
+            parsed = json.loads(data["message"]["content"])
+            if not isinstance(parsed, dict) or set(parsed) != {"answer"}:
+                raise ValueError("invalid answer format")
+            answer = parsed["answer"]
+            if not isinstance(answer, str) or not answer.strip() or "<think>" in answer or "</think>" in answer:
                 raise ValueError("no final answer")
             return answer.strip()[:4000]
         except (OSError, URLError, HTTPError, ValueError, KeyError, TypeError, AttributeError):
