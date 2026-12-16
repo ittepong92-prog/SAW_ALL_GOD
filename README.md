@@ -16,6 +16,8 @@ Never commit tokens or model API keys. The web dashboard encrypts credentials an
 
 The agent's model instructions now follow the eight principles in [AGENT_PROFILE.md](AGENT_PROFILE.md): understand intent, reason transparently, use only authorized context and tools, be clear about memory and task scope, report activity honestly, and wait for approval before writes. The profile does not grant capabilities the app does not have; current limitations are documented there.
 
+The proposed integration boundaries and prototype status are recorded in [GOD_ARCHITECTURE.md](docs/GOD_ARCHITECTURE.md). The local memory contract and its limits are described in [GOD_MEMORY_CORE.md](docs/GOD_MEMORY_CORE.md). Current integration evidence is in [INTEGRATION_EVIDENCE.md](docs/INTEGRATION_EVIDENCE.md).
+
 ChatGPT Plus cannot be used as an API/plugin credential by this app. To call an OpenAI model, configure an OpenAI API key separately; API usage is billed separately from ChatGPT Plus. The profile may be copied into a Custom GPT's instructions, but that alone does not grant repository access.
 
 ## Install
