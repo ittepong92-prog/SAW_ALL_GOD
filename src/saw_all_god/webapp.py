@@ -19,6 +19,7 @@ from .chat import discover, validate_message, safe_entry
 from .coding import generate, parse_proposal, allowed_proposal_path
 from .owner_overview import overview
 from .local_ai import local_reply, validate_messages
+from .team_desk import Desk
 
 
 MAX_REQUEST_BYTES = 300_000
@@ -156,6 +157,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                 result = self._list_repositories(payload)
             elif route == "/api/ask":
                 raise ValueError("Use the bounded GOD chat instead of the legacy model route")
+            elif route == "/api/team":
+                result = self._team(payload)
             elif route == "/api/owner/overview":
                 result = self._overview(payload)
             elif route == "/api/chat/local":
@@ -233,6 +236,32 @@ class AgentHandler(BaseHTTPRequestHandler):
                 return overview(store)
         except (sqlite3.Error,OSError):
             raise ValueError("Mission state unavailable") from None
+
+    def _team(self, payload):
+        """Owner-authenticated desk. No model calls or external writes."""
+        action = payload.get("action")
+        fields = {
+            "overview": {"action"}, "research": {"action","goal"},
+            "development": {"action","goal","path"}, "get": {"action","id"},
+            "idea": {"action","title","source","category"}, "comment": {"action","text"},
+        }
+        if not isinstance(action,str) or action not in fields or set(payload)!=fields[action]:
+            raise ValueError("Invalid team action")
+        state = getattr(self.server,"team_state_path",Path.home()/".god-private"/"team.sqlite")
+        root = getattr(self.server,"team_source_root",Path(__file__).resolve().parents[2])
+        try:
+            state.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+            with Desk(state) as desk:
+                if action=="overview": return desk.snapshot()
+                if action=="research":
+                    return desk.run(desk.create("research",payload["goal"])["id"],root,committed=True)
+                if action=="development":
+                    return desk.create("development",payload["goal"],path=payload["path"])
+                if action=="get": return desk.get(payload["id"])
+                if action=="idea": return desk.idea(payload["title"],payload["source"],payload["category"])
+                if action=="comment": return desk.comment(payload["text"])
+        except (sqlite3.Error,OSError):
+            raise ValueError("Team state unavailable") from None
 
     def _local_ai_enabled(self):
         return bool(getattr(self.server, "local_ai_enabled", False)

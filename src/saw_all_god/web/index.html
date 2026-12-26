@@ -106,6 +106,42 @@
         <label class="check-row"><input id="remember-chat" type="checkbox"> บันทึกคำถามและคำตอบ AI ใน Vault ของเบราว์เซอร์ (ไม่ส่งประวัติไปยังโมเดลอัตโนมัติ)</label>
         <p id="chat-status" class="status" role="status"></p>
       </section>
+      <details id="team-desk" class="panel">
+        <summary>บ้านของทีม AI</summary>
+        <p class="muted">ทีมงาน ความสามารถ งานค้าง และไอเดียใหม่ · ยังไม่มีการเรียกโมเดลจากหน้านี้</p>
+        <button id="team-refresh" class="button secondary" type="button">ดูภาพรวมทีม</button>
+        <div id="team-overview" aria-live="polite"></div>
+        <details>
+          <summary>ค้นความรู้จากโค้ดและเอกสาร</summary>
+          <label for="team-goal">ค้นเรื่องอะไร</label>
+          <input id="team-goal" maxlength="500" placeholder="เช่น memory, API, testing">
+          <button id="team-research" class="button primary" type="button">ค้นและบันทึกผล</button>
+        </details>
+        <details>
+          <summary>ส่งงานพัฒนา</summary>
+          <label for="team-dev-goal">สิ่งที่ต้องการ</label>
+          <input id="team-dev-goal" maxlength="500">
+          <label for="team-path">ไฟล์เป้าหมาย</label>
+          <input id="team-path" maxlength="500" placeholder="src/saw_all_god/webapp.py">
+          <button id="team-development" class="button secondary" type="button">ส่งเข้าคิวลูกทีม</button>
+        </details>
+        <details>
+          <summary>ฝากไอเดียหรือเครื่องมือใหม่</summary>
+          <label for="team-idea-title">ชื่อ</label><input id="team-idea-title" maxlength="300">
+          <label for="team-source">ลิงก์ต้นทาง</label><input id="team-source" type="url" maxlength="1000">
+          <label for="team-category">ประเภท</label>
+          <select id="team-category"><option value="audio">เสียง</option><option value="image">ภาพ</option><option value="video">วิดีโอ</option><option value="code">โค้ด</option><option value="knowledge">ความรู้</option><option value="automation">งานอัตโนมัติ</option><option value="other">อื่น ๆ</option></select>
+          <button id="team-idea" class="button secondary" type="button">บันทึกไอเดีย</button>
+        </details>
+        <details>
+          <summary>ฝากข้อความกลาง</summary>
+          <label for="team-comment-text">ข้อความถึงทีม</label>
+          <textarea id="team-comment-text" maxlength="2000" rows="2"></textarea>
+          <button id="team-comment" class="button secondary" type="button">ส่งข้อความ</button>
+        </details>
+        <div id="team-result" class="answer" aria-live="polite"></div>
+        <p id="team-status" class="status" role="status"></p>
+      </details>
       <section class="panel">
         <div class="panel-heading"><h2>สถานะ GOD</h2></div>
         <p class="muted">ตรวจงบประมาณและผลลัพธ์จาก Ledger จริง พร้อมข้อมูลพื้นฐานของเครื่องที่ให้บริการ ไม่เรียก Model API</p>

@@ -104,3 +104,9 @@ python -m unittest discover -s tests -v
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+### Team Desk (initial local workspace)
+An optional compact team workspace for bounded repository-source research,
+development work orders, tool ideas and owner comments. It preserves the existing
+key vault and permission controls; no paid model calls are made by this module.
+See [Team Desk](docs/TEAM_DESK.md) for the interface, actual behavior and limitations.
