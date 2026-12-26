@@ -1,0 +1,61 @@
+name: GOD Source Evidence
+run-name: GOD read-only source evidence
+on:
+  workflow_dispatch:
+    inputs:
+      requests_json:
+        description: 'Public JSON array of 1-4 work_id, commit, path, line, blob_sha records; NO private data.'
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  prepare:
+    if: github.repository == 'ittepong92-prog/SAW_ALL_GOD' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - name: Checkout trusted default branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Validate public task batch
+        id: matrix
+        env:
+          PYTHONPATH: src
+          SOURCE_REQUESTS_JSON: ${{ inputs.requests_json }}
+        run: python3 -m saw_all_god.source_receipt matrix
+  source-evidence:
+    if: github.repository == 'ittepong92-prog/SAW_ALL_GOD' && github.ref == 'refs/heads/main'
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    concurrency:
+      group: god-source-evidence-${{ matrix.request.work_id }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout trusted runner code only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Collect exact public source evidence without executing target code
+        env:
+          PYTHONPATH: src
+          SOURCE_REQUEST_JSON: ${{ toJSON(matrix.request) }}
+        run: python3 -m saw_all_god.source_receipt collect
+      - name: Upload bounded evidence receipt
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: source-receipt-${{ matrix.request.work_id }}-${{ github.run_attempt }}
+          path: artifacts/receipt.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: false
