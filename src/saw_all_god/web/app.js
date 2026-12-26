@@ -360,6 +360,10 @@ function clearVaultView() {
   byId("advanced-controls").open = false;
   byId("god-audit-result").textContent = "";
   byId("owner-overview-result").textContent = "";
+  byId("team-desk").open=false;
+  byId("team-overview").replaceChildren();
+  byId("team-result").replaceChildren();
+  byId("team-status").textContent="";
   vaultCryptoKey = null;
   vaultSalt = null;
   vaultRevision = null;
@@ -669,3 +673,64 @@ byId("owner-overview").addEventListener("click",async(event)=>{
     if (vaultCryptoKey===key) byId("owner-overview-result").textContent=error.message;
   } finally {setBusy(button,false);}
 });
+
+
+const teamStateLabels={complete:"เสร็จแล้ว",queued:"คิวงาน",blocked:"ติดข้อจำกัด",awaiting_client:"รอผู้ปฏิบัติงาน",proposed:"เสนอไอเดีย"};
+function teamText(parent,tag,value) {
+  const el=document.createElement(tag); el.textContent=value; parent.append(el); return el;
+}
+function teamResult(t) {
+  const box=byId("team-result");box.replaceChildren();
+  teamText(box,"strong",t.goal || t.title || "บันทึกแล้ว");
+  if(t.status) teamText(box,"p",teamStateLabels[t.status]||t.status);
+  if(t.blocker) teamText(box,"p",t.blocker);
+  for(const m of t.artifact?.matches||[]) {
+    teamText(box,"strong",m.path+" · บรรทัด "+m.line);
+    teamText(box,"p",m.excerpt);
+    teamText(box,"small","SHA-256: "+m.sha256);
+  }
+}
+function teamOverview(data) {
+  const box=byId("team-overview");box.replaceChildren();
+  teamText(box,"h3","สมาชิกทีม");
+  for (const p of data.profiles) teamText(box,"p",p.name+" · "+p.responsibility);
+  teamText(box,"small","บทบาทที่ลงทะเบียน ไม่ใช่ AI ที่เปิดทำงานตลอดเวลา");
+  teamText(box,"h3","ความสามารถ");
+  for (const c of data.capabilities) teamText(box,"p",c.id+" · "+c.status);
+  teamText(box,"h3","งานล่าสุด");
+  for(const task of data.tasks) {
+    const b=teamText(box,"button",(teamStateLabels[task.status]||task.status)+" · "+task.goal);
+    b.className="button secondary team-task"; b.type="button";
+    b.addEventListener("click",()=>teamAction({action:"get",id:task.id},false));
+  }
+  if(!data.tasks.length) teamText(box,"p","ยังไม่มีงาน");
+  teamText(box,"h3","ไอเดียล่าสุด");
+  for(const idea of data.ideas) teamText(box,"p",idea.title+" · "+(teamStateLabels[idea.status]||idea.status));
+  teamText(box,"h3","กระดานกลาง");
+  for(const c of data.comments) teamText(box,"p",c.author+" · "+c.text);
+}
+let teamBusy=false;
+async function teamAction(payload, refresh=true) {
+  if(teamBusy || !vaultCryptoKey) return;
+  const key=vaultCryptoKey;teamBusy=true;
+  setStatus("team-status","กำลังทำงาน…");
+  try {
+    const result=await api("/api/team",payload);
+    if(vaultCryptoKey!==key) return;
+    if(payload.action==="overview") teamOverview(result);
+    else {
+      teamResult(result);
+      if(refresh) {
+        const overview=await api("/api/team",{action:"overview"});
+        if(vaultCryptoKey===key) teamOverview(overview);
+      }
+    }
+    if(vaultCryptoKey===key) setStatus("team-status","เรียบร้อย · ไม่เรียก Model API");
+  } catch(error) {if(vaultCryptoKey===key) setStatus("team-status",error.message,true);}
+  finally {teamBusy=false;}
+}
+byId("team-refresh").addEventListener("click",()=>teamAction({action:"overview"}));
+byId("team-research").addEventListener("click",()=>teamAction({action:"research",goal:byId("team-goal").value}));
+byId("team-development").addEventListener("click",()=>teamAction({action:"development",goal:byId("team-dev-goal").value,path:byId("team-path").value}));
+byId("team-idea").addEventListener("click",()=>teamAction({action:"idea",title:byId("team-idea-title").value,source:byId("team-source").value,category:byId("team-category").value}));
+byId("team-comment").addEventListener("click",()=>teamAction({action:"comment",text:byId("team-comment-text").value}));
